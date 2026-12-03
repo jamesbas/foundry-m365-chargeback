@@ -106,6 +106,35 @@ To add the model-call gateway, see
 [Bring your own model to Foundry Agent Service](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/ai-gateway)
 and [Configure Azure AI Gateway in your Foundry resources](https://learn.microsoft.com/en-us/azure/foundry/configuration/enable-ai-api-management-gateway-portal).
 
+### Resilience and multi-region
+
+Without a gateway in front of the agent, Method 2 can't route one entry point to agents in
+several regions. But Foundry doesn't offer active-active agents in **any** method:
+- "Foundry itself doesn't provide automatic failover or disaster recovery"
+  ([High availability and resiliency](https://learn.microsoft.com/en-us/azure/foundry/how-to/high-availability-resiliency)).
+- Agent Service "doesn't have any supported method for active-active, multi-region replication"
+  ([Agent Service disaster recovery](https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-service-disaster-recovery)).
+- Recovery is a **warm standby**: recreate the project in a second region from infrastructure as
+  code and redeploy the agents, which get new IDs and no prior conversations
+  ([Platform outage recovery](https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-service-platform-disaster-recovery)).
+
+A gateway in front of the agent, which Learn recommends for clients you control, makes that
+switch invisible to clients. It doesn't make the agents active-active.
+
+| Need | Method 2 | A front door you own (Methods 4, 8, or 6B with a multi-region APIM) |
+|---|---|---|
+| Model capacity and model-level failover | Yes: Global deployments route each request to available datacenters (this demo uses Global Standard), and an AI gateway on the model calls (C5) adds cross-region load balancing and failover | Same |
+| One entry point routed to agents in several regions | No: the published app is bound to one agent's endpoint | The gateway can route; each conversation still stays in one region |
+| Regional disaster recovery | Warm standby, then redeploy **and republish** the agents | Warm standby, then update the gateway's routing; users keep the same app |
+| Failover invisible to users | No | Mostly (conversation history is lost in every method) |
+
+Method 2 fits when regional disaster recovery with an RTO of tens of minutes to hours, and lost
+conversation history, are acceptable. This repo's Bicep and scripts 10, 20 and 30 can rebuild the
+project, agents and publishing in a second region. If you need one entry point across regions,
+or a failover users never see, use a front door you own. Whether an existing published app can be
+re-pointed to a standby agent isn't documented; ask the Foundry product group. Details are in
+[docs/why-method-2.md](docs/why-method-2.md#6-resilience-and-multi-region).
+
 **What this repo answers.** Can Method 2 still deliver showback and per-user chargeback? The demo
 captures every available signal (Purview audit, Foundry traces, hosted-agent spans with the
 user's ID, and optional tool-call telemetry), attributes each model call through three

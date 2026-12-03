@@ -2,8 +2,8 @@
 
 This page explains the problem this repo addresses, the ways Microsoft 365 Copilot and Teams can
 reach a Microsoft Foundry agent that sits behind a private network, why Method 2 is the
-preferred native path, and the observability and chargeback gap it leaves. That gap is what the
-demo is built to close.
+preferred native path, the observability and chargeback gap it leaves, and what it means for
+resilience across regions. The chargeback gap is what the demo is built to close.
 
 *Based on publicly available Microsoft documentation as of November 2026. Preview features and
 documented behavior can change; validate the open items before you commit to a design.*
@@ -215,7 +215,58 @@ and it combines with either method:
   per-user enforcement and a gateway-verified identity, at the cost of a Copilot Studio front
   door, two orchestrators and Copilot Credits.
 
-## 6. What this repo does about it
+## 6. Resilience and multi-region
+
+A gateway in front of the agent is also how many organizations route one endpoint to agents in
+several regions. Method 2 doesn't have that hop, so it's worth separating what you lose from what
+Foundry doesn't offer in any method.
+
+**What Microsoft documents about Foundry resilience:**
+- "Foundry itself doesn't provide automatic failover or disaster recovery."
+  ([High availability and resiliency](https://learn.microsoft.com/en-us/azure/foundry/how-to/high-availability-resiliency))
+- Agent Service "doesn't have any supported method for active-active, multi-region
+  replication." It doesn't replicate state, and one project can't use another project's data.
+  ([Agent Service disaster recovery](https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-service-disaster-recovery))
+- The recommended pattern is a **warm standby**: a networked Foundry account in a second region
+  that hosts no projects. To fail over, you recreate the project and its dependencies (Cosmos DB,
+  Foundry IQ, Storage) from infrastructure as code and redeploy the agents. "They're new agents
+  with new IDs and have no access to prior threads or files." Expect 30 minutes or more per
+  project, and conversations created in the standby region are lost at failback. Multi-region
+  Cosmos DB writes don't improve this, because agent state is keyed to each project instance.
+  ([Platform outage recovery](https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-service-platform-disaster-recovery))
+- For clients you control, Learn recommends the
+  [Gateway Routing pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-routing)
+  through a [multi-region API Management](https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-deploy-multi-region).
+  Clients keep the gateway's hostname, and only the gateway's routing changes at failover.
+
+**So a gateway in front of the agent makes failover transparent; it doesn't make agents
+active-active.** Every method has the same state limits. What differs is how much the users
+notice when you switch regions:
+
+| Need | Method 2 | A front door you own (Methods 4, 8, or 6B with a multi-region APIM) |
+|---|---|---|
+| Model capacity and model-level failover | **Yes.** Global deployments "use Azure's global infrastructure to dynamically route traffic to available datacenters" ([deployment types](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types)); this demo uses Global Standard. An AI gateway on the agent's model calls (C5) adds load balancing and failover across regional deployments and PTU spillover | Same |
+| Agent runtime scale within a region | Operated by Microsoft (Agent Service is jointly managed: Microsoft runs the control plane and runtime, you run the state resources) | Same |
+| One entry point routed to agents in several regions (active-active) | **No.** A published Teams and Copilot app is bound to one agent's Activity endpoint, and there's no hop to route from | The gateway can route, but agent state isn't shared, so each conversation must stay in one region |
+| Regional disaster recovery | Warm standby, then redeploy **and republish** the agents in the standby region (admin approval again for Tenant scope) | Warm standby, then update the gateway's routing; users keep the same app |
+| Failover invisible to users | No; users may see a different app until failback | Mostly; history is still lost in every method |
+
+**Open question for the Foundry product group:** can an existing published Teams and Copilot app
+be re-pointed to an agent in a standby project, so users keep the same app? Microsoft doesn't
+document it, and the answer decides how disruptive a Method 2 failover is.
+
+**In practice:**
+- If the requirement is regional disaster recovery with an RTO of tens of minutes to hours, and
+  users can tolerate losing conversation history, Method 2 works. Use a warm standby, Global (or
+  Data Zone) deployments, and optionally an AI gateway on the model calls. Global deployments can
+  process prompts in any geography; choose Data Zone if data must stay within a zone. This repo's
+  Bicep and scripts can rebuild the project, the agents (scripts 10 and 20) and the publishing
+  (script 30) in a second region.
+- If the requirement is a single entry point routed across regions, or a failover users never
+  see, use a front door you own: Method 4 or 8, or Method 6B with a multi-region APIM. Even then,
+  conversations don't follow users between regions.
+
+## 7. What this repo does about it
 
 This repo is that pilot, packaged so anyone can run it:
 
@@ -243,7 +294,7 @@ This repo is that pilot, packaged so anyone can run it:
 Start with the [README](../README.md), deploy with the [runbook](demo-runbook.md), and see real
 query output in the [telemetry walkthrough](telemetry-walkthrough.md).
 
-## 7. Decision guide
+## 8. Decision guide
 
 - Can your security team accept a Foundry-managed, IP-filtered, token-authorized public route
   for the Activity Protocol only? **Yes → Method 2** (with Method 3 for branding and a governed
@@ -258,6 +309,10 @@ query output in the [telemetry walkthrough](telemetry-walkthrough.md).
   failover, caching, content safety)? Add an **AI gateway on the agent's model calls** with any
   method, Method 2 included. It sits behind the agent, so it doesn't conflict with the
   Foundry-managed channel route.
+- Do you need one entry point routed across regions, or a regional failover users never see?
+  **→ a front door you own** (Method 4 or 8, or Method 6B with a multi-region APIM). Method 2's
+  disaster recovery is a warm standby plus a republish; agent state is never active-active in
+  any method.
 - If Method 2 is rejected, will they accept an ingress you own and inspect (firewall + APIM
   `validate-jwt`)? **Yes → Method 4.**
 - Is no public ingress at all mandatory? **→ Method 6**, and pilot Method 7.
@@ -267,7 +322,7 @@ query output in the [telemetry walkthrough](telemetry-walkthrough.md).
   agent? **→ Method 9.**
 - Is it an autonomous agent with its own identity? **→ Method 10.**
 
-## 8. The other methods in brief
+## 9. The other methods in brief
 
 - **Method 1, portal publish.** One click, and Foundry registers the bot. Not supported when PNA
   is disabled.
@@ -322,6 +377,15 @@ query output in the [telemetry walkthrough](telemetry-walkthrough.md).
 - [Enable incoming A2A on a Foundry agent](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/enable-agent-to-agent-endpoint)
 - [Set up private networking for Foundry Agent Service](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/virtual-networks)
 - [Microsoft Agent 365 integration with Foundry](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-365-integration)
+
+**Resilience**
+- [High availability and resiliency for Microsoft Foundry projects and Agent Services](https://learn.microsoft.com/en-us/azure/foundry/how-to/high-availability-resiliency)
+- [Foundry Agent Service disaster recovery](https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-service-disaster-recovery)
+- [Foundry Agent Service platform outage recovery](https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-service-platform-disaster-recovery)
+- [Foundry Agent Service resource and data loss recovery](https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-service-operator-disaster-recovery)
+- [Deployment types for Microsoft Foundry Models](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types)
+- [Gateway Routing pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-routing)
+- [Deploy an API Management instance to multiple Azure regions](https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-deploy-multi-region)
 
 **Copilot Studio and Power Platform**
 - [Add an Agent2Agent (A2A) agent as a connected agent](https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-experience/add-agent-to-agent)
