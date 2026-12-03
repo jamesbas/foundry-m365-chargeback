@@ -1,6 +1,14 @@
 # Foundry agents published to Microsoft 365 Copilot and Teams (Method 2): observability and chargeback without APIM
 
-A private Microsoft Foundry project (public network access disabled) publishes a prompt agent and
+**The short version:** if your Microsoft Foundry project sits behind a private network, you
+can't publish its agents to Microsoft 365 Copilot and Teams the normal way. Of the roughly ten
+ways to connect them, Microsoft's REST API publishing path ("Method 2") is the preferred native
+one. It removes every hop where you'd put API Management, though, so it's no longer obvious how
+to see **which user** consumed **which agent and model tokens**, or how to charge them for it.
+This repo deploys Method 2 end to end and shows how to get that user-level showback and
+chargeback anyway, with evidence for how far each technique can be trusted.
+
+**What it deploys.** A private Microsoft Foundry project (public network access disabled) publishes a prompt agent and
 a hosted agent to Microsoft 365 Copilot and Teams through the REST API ("Method 2"). The demo
 then captures user-level agent and LLM usage in one Log Analytics workspace and turns it into
 showback (tokens and cost by agent and model) and chargeback (by user and cost center, every
@@ -15,6 +23,48 @@ mock of the Snowflake tool path.*
 
 The full design is in [docs/BUILD-SPEC.md](docs/BUILD-SPEC.md); the deployed architecture is in
 [docs/architecture.md](docs/architecture.md).
+
+## Why this repo exists
+
+**The problem.** Many organizations run Foundry Agent Service in the Standard setup with private
+networking: a private endpoint, and public network access (PNA) disabled. Microsoft 365, however,
+"requires the agent endpoints it invokes to be routable over the public internet", the channel
+adapters can't use your private endpoint, and the Foundry portal doesn't support publishing
+from a project with PNA disabled. So there's a design choice to make.
+
+**The options.** There are about ten ways to get a private Foundry agent in front of users,
+in five families:
+
+| Family | Methods | Idea |
+|---|---|---|
+| Foundry-native publishing | 1, **2**, 3 | Foundry builds the Teams and Copilot app and owns the bot registration: publish from the portal (1, not possible with PNA disabled), through the REST API (2), or download the package and distribute it yourself (3) |
+| Ingress you own | 4 | Channel traffic enters through your firewall and APIM, which validates the Bot Framework token and forwards over Private Link |
+| Copilot Studio as the front door | 5, 6, 6B, 7 | A Copilot Studio agent calls the Foundry agent over public APIM (5), over Power Platform VNet support (6), keeping a private APIM for chargeback (6B), or over A2A (7) |
+| Pro-code or Copilot-native | 8, 9 | A custom engine agent on the Microsoft 365 Agents SDK (8), or a declarative agent whose plugin calls Foundry (9) |
+| Agent 365 | 10 | A hosted agent published as an autopilot with its own identity |
+
+**Why Method 2.** It's Microsoft's documented, GA path for exactly this setup. One flag,
+`enable_m365_public_endpoint`, opens a Foundry-managed route for the Activity Protocol only. That
+route is source-IP filtered, fails closed and validates the signed channel token, and the
+Responses, A2A and MCP APIs stay private. You add no public IP, DNS, firewall rule or reverse
+proxy, there's no Copilot Studio layer or second orchestrator, and Foundry enforces the user's
+identity through the Bot Service authorization scheme.
+
+**The catch.** With Method 2 there's nowhere to put APIM in front of the agent, and even a
+gateway there wouldn't see token counts (the reply goes back to Teams as a separate call). The
+user's identity reaches Foundry, but Microsoft doesn't document saving it with traces. Without
+proof of per-user attribution, organizations that charge back AI usage tend to keep APIM-based
+patterns (Method 6B) instead.
+
+**What this repo answers.** Can Method 2 still deliver showback and per-user chargeback? The demo
+captures every available signal (Purview audit, Foundry traces, hosted-agent spans with the
+user's ID, and optional tool-call telemetry), attributes each model call through three
+techniques (Fix 1, Fix 2, Fix 3), labels every row with its confidence, and runs scripted tests
+that say which technique your tenant can rely on: Method 2, Method 2 with a hosted agent, or
+Method 6B.
+
+The full comparison of all ten methods, the security controls Foundry manages, and a decision
+guide are in [docs/why-method-2.md](docs/why-method-2.md).
 
 ## What the demo proves and what it doesn't
 

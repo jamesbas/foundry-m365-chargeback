@@ -4,7 +4,7 @@
 |---|---|
 | **Purpose** | Give GitHub Copilot in VS Code everything it needs to build a demo repo as Infrastructure as Code. The repo shows Method 2: a private Foundry project publishes its agents to Microsoft 365 Copilot and Teams through the REST API, then captures user-level agent and LLM usage for showback and chargeback, with no APIM in front of the agent. |
 | **Audience** | Jaime Basilico (builder), GitHub Copilot (agent mode), customer platform and FinOps teams (demo viewers) |
-| **Companion document** | *Publishing Microsoft Foundry agents to Microsoft 365 Copilot and Teams: options for a private Foundry deployment*, sections "Method 2" and "Method 2: Observability and chargeback without APIM" |
+| **Companion document** | *Publishing Microsoft Foundry agents to Microsoft 365 Copilot and Teams: options for a private Foundry deployment*, sections "Method 2" and "Method 2: Observability and chargeback without APIM". A public summary of it, without customer details, is [why-method-2.md](why-method-2.md) |
 | **Style references** | [aionic/APIM-Demo](https://github.com/aionic/APIM-Demo) (modular IaC, workbook, smoke and teardown scripts, telemetry walkthrough) and [jamesbas/convbipoc](https://github.com/jamesbas/convbipoc) (private Foundry, Bicep, Python agent scripts, "what's automated vs manual" table) |
 | **Suggested repo name** | `foundry-m365-publish-chargeback-demo` |
 | **Version** | 1.2, December 1, 2026. Adds an optional mock Snowflake MCP tool (M11, Section 6.9) and an optional APIM tool gateway for C6 (M12, Section 6.10), and moves the Foundry base to template 19, which supports tools behind the VNet. Version 1.1 added deployment into an existing resource group (Section 5.1) and a teardown that never deletes it (Section 14) |
@@ -27,6 +27,10 @@
 ---
 
 ## 1. What the demo proves
+
+### Why this demo exists
+
+Microsoft 365 Copilot and Teams can only call agent endpoints that are routable over the public internet, so a Foundry project with public network access disabled can't publish from the portal. Of the roughly ten ways to connect them, REST API publishing with `enable_m365_public_endpoint` (Method 2) is Microsoft's documented, GA path for private projects, and the preferred native one. But it leaves no place for APIM in front of the agent, which is where many organizations capture user-level usage for chargeback. This demo proves Method 2 on a private project and measures how well user-level showback and chargeback can be rebuilt without APIM (Fix 1, 2 and 3). The comparison of all the methods and the decision guide are in [why-method-2.md](why-method-2.md).
 
 ### Goals
 
@@ -186,6 +190,7 @@ foundry-m365-publish-chargeback-demo/
 │   └── workflows/validate.yml         # Bicep build/lint, ruff, pytest (Section 15)
 ├── docs/
 │   ├── BUILD-SPEC.md                  # this file
+│   ├── why-method-2.md                # the connectivity options for private Foundry and why Method 2
 │   ├── architecture.md                # diagrams, capture points, trust boundaries
 │   ├── demo-runbook.md                # Section 12, step by step with screenshots
 │   ├── telemetry-walkthrough.md       # KQL walkthrough (like APIM-Demo)
@@ -1498,19 +1503,20 @@ anything, and build one milestone (section 16) at a time.
 
 ## Appendix B. README outline
 
-1. Title, one-paragraph summary and the architecture image, with the caption from Section 2 (target architecture; what this demo builds and what it doesn't)
-2. What the demo proves and what it doesn't (Section 1)
-3. Prerequisites: roles, tools, licenses, test users (Section 12.1)
-4. Quick start: set the deployment target (Section 5.1), `azd provision`, the jump box, scripts 10–40
-5. What's automated vs manual (Section 18)
-6. Capture points C1–C6, plus the optional tool path (M11 mock Snowflake MCP, M12 APIM tool gateway) and how it differs from the customer's real Snowflake path
-7. How attribution works: Fix 1, Fix 2 and Fix 3, and what each confidence label means
-8. Running the tests and reading the findings report
-9. Workbook tour with screenshots
-10. Cost and teardown: what gets deleted and what stays, including the resource group
-11. Known limitations and open VERIFY items
-12. Related repos ([aionic/APIM-Demo](https://github.com/aionic/APIM-Demo), [jamesbas/convbipoc](https://github.com/jamesbas/convbipoc)) and when to choose Method 6B (private APIM) instead
-13. License
+1. Title, a short "why" paragraph, a one-paragraph summary and the architecture image, with the caption from Section 2 (target architecture; what this demo builds and what it doesn't)
+2. Why this repo exists: the private-network problem, the connectivity method families, why Method 2 is preferred, the chargeback gap it leaves, and what the demo answers. Link to `docs/why-method-2.md` for the full comparison
+3. What the demo proves and what it doesn't (Section 1)
+4. Prerequisites: roles, tools, licenses, test users (Section 12.1)
+5. Quick start: set the deployment target (Section 5.1), `azd provision`, the jump box, scripts 10–40
+6. What's automated vs manual (Section 18)
+7. Capture points C1–C6, plus the optional tool path (M11 mock Snowflake MCP, M12 APIM tool gateway) and how it differs from the customer's real Snowflake path
+8. How attribution works: Fix 1, Fix 2 and Fix 3, and what each confidence label means
+9. Running the tests and reading the findings report
+10. Workbook tour with screenshots
+11. Cost and teardown: what gets deleted and what stays, including the resource group
+12. Known limitations and open VERIFY items
+13. Related repos ([aionic/APIM-Demo](https://github.com/aionic/APIM-Demo), [jamesbas/convbipoc](https://github.com/jamesbas/convbipoc)) and when to choose Method 6B (private APIM) instead
+14. License
 
 ## Appendix C. Sources
 
@@ -1539,4 +1545,4 @@ anything, and build one milestone (section 16) at a time.
 - [aionic/APIM-Demo](https://github.com/aionic/APIM-Demo) and [jamesbas/convbipoc](https://github.com/jamesbas/convbipoc) (style references)
 
 **Companion document**
-- *Publishing Microsoft Foundry agents to Microsoft 365 Copilot and Teams: options for a private Foundry deployment*: "Method 2" and "Method 2: Observability and chargeback without APIM"
+- *Publishing Microsoft Foundry agents to Microsoft 365 Copilot and Teams: options for a private Foundry deployment*: "Method 2" and "Method 2: Observability and chargeback without APIM". Public summary: [why-method-2.md](why-method-2.md)

@@ -6,7 +6,9 @@
 Snowflake Cortex MCP over AWS PrivateLink and the phase-2 AI gateway. M11 and M12 add an optional
 mock of the Snowflake tool path.*
 
-The source of truth for every detail is [BUILD-SPEC.md](BUILD-SPEC.md) (sections 2, 6 and 9).
+The source of truth for every detail is [BUILD-SPEC.md](BUILD-SPEC.md) (sections 2, 6 and 9). For
+why the demo uses Method 2, and how it compares with the other ways to connect Microsoft 365
+Copilot and Teams to a private Foundry project, see [why-method-2.md](why-method-2.md).
 
 ## What gets deployed
 

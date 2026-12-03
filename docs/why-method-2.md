@@ -1,0 +1,287 @@
+# Why this demo exists: Microsoft 365 Copilot, Teams and a private Foundry project
+
+This page explains the problem this repo addresses, the ways Microsoft 365 Copilot and Teams can
+reach a Microsoft Foundry agent that sits behind a private network, why Method 2 is the
+preferred native path, and the observability and chargeback gap it leaves. That gap is what the
+demo is built to close.
+
+*Based on publicly available Microsoft documentation as of November 2026. Preview features and
+documented behavior can change; validate the open items before you commit to a design.*
+
+## 1. The problem
+
+Many organizations run Foundry Agent Service in the **Standard setup with private networking**:
+the Foundry resource sits behind a private endpoint, and public network access (PNA) is disabled.
+Then they want those agents in front of users in **Microsoft 365 Copilot and Microsoft Teams**.
+These two requirements conflict:
+
+- Microsoft 365 "doesn't support private network connectivity for agents and requires the agent
+  endpoints it invokes to be routable over the public internet."
+- "When PNA is disabled, the Microsoft channel adapters can't use your project's private
+  endpoint."
+- The Foundry portal says it directly: "Publishing from the Foundry portal isn't supported for
+  projects that disable public network access."
+
+So a private Foundry agent can't simply be "published". There are about ten ways to get it in
+front of users, and they differ in where public ingress lives, whether the end user's identity
+reaches Foundry, whether Copilot Studio sits in the middle, and how much you have to build and
+run. Those differences matter for security review, for user experience, and for **who gets
+charged for agent and model usage**.
+
+## 2. Platform facts that apply to every option
+
+| Fact | Why it matters |
+|---|---|
+| To be used from Microsoft 365 or Teams, an agent needs the Activity Protocol enabled plus a Bot Service authorization scheme (`BotServiceRbac` or `BotServiceTenant`). | Every native channel path (Methods 1–4 and 10) ends at the agent's Activity Protocol endpoint. |
+| Publishing compiles a Teams app manifest, submits it to the Copilot and Teams catalogs, enables the Activity Protocol, and sets `BotServiceRbac` (Just you / Shared) or `BotServiceTenant` (People in your organization / Tenant, which needs admin approval). | Scope controls both who can see the agent and who can call it. |
+| `enable_m365_public_endpoint` opens a source-IP-filtered public path only for the Activity Protocol route. It "doesn't make the Responses, Invocations, A2A, MCP, or other project APIs public." | This is the Microsoft-supported answer for private projects (Method 2). |
+| Published agents "don't support streaming responses or citations." In Microsoft 365 Copilot, file uploads and image generation don't work (they do in Teams). | Applies to Methods 1–3 and probably 4; drives the case for Method 8. |
+| Azure Bot "disable public access" and private endpoints only affect Direct Line, not the Teams and Copilot channels. | Rules out "just make the bot private." |
+| Every Foundry agent you publish appears in the Agent 365 registry automatically. | Inventory and governance come with Methods 1–4. |
+| New agent versions reach Microsoft 365 and Teams without republishing when the publish uses *Always use latest* (the default). Pin a version for production. | Production change control. |
+
+## 3. All methods at a glance
+
+| # | Method | Works with PNA disabled? | Public ingress | End user's identity reaches Foundry? | Needs Copilot Studio? | Maturity | Effort | When it fits |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Foundry portal → Publish to Teams and Microsoft 365 Copilot | No, the portal blocks it | Foundry public endpoint | Yes (Bot Service token) | No | GA | Lowest | Projects that allow public network access |
+| **2** | **REST API publish + `enable_m365_public_endpoint`** | **Yes (service-managed exception)** | **Activity route only, IP-filtered and token-validated** | **Yes** | **No** | **GA** | **Low** | **Preferred native path for private projects, once security accepts the route and per-user attribution is proven** |
+| 3 | Download the package and distribute it yourself (sideload or admin upload) | Packaging yes; the runtime still needs a reachable Activity endpoint | Same as 1, 2 or 4 | Yes | No | GA | Low | Companion to 2 or 4 for branding and governed rollout |
+| 4 | Customer-managed ingress: Azure Bot + firewall + APIM `validate-jwt` → Private Link | Yes | Your own firewall and APIM | Yes | No | Field pattern; validate | Medium–High | Security won't accept a Foundry-managed public route |
+| 5 | Copilot Studio → HTTP or connector → public APIM → private Foundry | Yes | Public APIM gateway | Usually no (service credential) | Yes | Common today | Built | A bridge to harden, not a target |
+| 6 | Copilot Studio over Power Platform VNet support → private APIM / Foundry | Yes | None | Option A: a shared connection. Option B: per-user OAuth (validate) | Yes | GA building blocks | Medium | No public ingress allowed at all |
+| 6B | Method 6 with a private APIM kept in the path for observability and chargeback | Yes | None | Yes, from the signed token at APIM | Yes | GA building blocks | Medium | Agents that need per-user chargeback or per-user token quotas |
+| 7 | Copilot Studio connected agent → Foundry agent over A2A | Promising; validate | None, if the VNet path is confirmed | Yes (OAuth 2.0 / on-behalf-of) | Yes (Copilot harness) | New | Medium | Pilot as a standard Copilot Studio ↔ Foundry contract |
+| 8 | Custom engine agent (Microsoft 365 Agents SDK) in front of Foundry | Yes | The app's messaging endpoint | Yes (SSO + on-behalf-of) | No | GA SDK, pro-code | High | You need streaming, citations, Adaptive Cards or file handling |
+| 9 | Declarative agent in Microsoft 365 Copilot + MCP or API plugin → APIM → Foundry | Yes | Public APIM gateway (MCP or REST) | Yes (Entra SSO → on-behalf-of) | No | GA building blocks | Medium | The Foundry agent should be a skill Copilot calls |
+| 10 | Hosted agent published as an Agent 365 autopilot | Not documented; validate | Activity endpoint (as 1 or 2) | No; the autopilot acts as itself | No | Frontier program | Medium–High | Autonomous agents with their own identity |
+
+**What isn't a real option:**
+- Making the Azure Bot private (bot private endpoints, Direct Line App Service Extension). These
+  only affect Direct Line, not Teams or Microsoft 365 Copilot.
+- Copilot Studio's native "Add Foundry agent" connected agent against a private Foundry. It isn't
+  documented as working when PNA is disabled. Use Method 6, or pilot Method 7.
+- Turning PNA back on for the whole Foundry account. Method 2 exposes only the Activity route.
+
+## 4. Why Method 2 is the preferred native path
+
+Method 2 was built for exactly this setup. Microsoft's REST API publishing article says the
+public-endpoint step "is required when your project disables public network access (PNA). It
+enables public access only to the agent's Activity Protocol endpoint, which Microsoft Copilot and
+Teams use to deliver messages."
+
+**How it works.** From a client that can reach the project's private endpoint (a jump box, or a
+workstation on VPN or ExpressRoute):
+
+1. Get a token for `https://ai.azure.com`.
+2. `PATCH {endpoint}/agents/{agent}?api-version=v1` with
+   `protocol_configuration.activity.enable_m365_public_endpoint: true` and authorization schemes
+   `AzureRbac` plus `BotServiceRbac` or `BotServiceTenant`. The request replaces the existing
+   protocols and schemes, so include `responses` and `AzureRbac` or you lose them.
+3. `POST {endpoint}/agents/{agent}/microsoft365/publish?api-version=v1` with
+   `performBotRegistration: true` and `publishScope: Shared | Tenant`.
+4. For Tenant scope, a Microsoft 365 admin approves the request.
+
+This repo automates steps 2 and 3 in [`scripts/30-publish-agent.py`](../scripts/30-publish-agent.py).
+
+**Security controls Foundry manages** (useful evidence for a security review):
+- **Public routing.** Foundry exposes only the Activity Protocol route. You deploy no public IP,
+  public DNS record, DNAT rule, load balancer, reverse proxy or certificate.
+- **Source-IP filtering.** Foundry keeps the Azure Bot Service and Microsoft 365 source ranges
+  up to date. It fails closed and ignores client-supplied forwarding headers.
+- **Authentication and authorization.** Foundry validates the signed channel token against the
+  agent's identity, then applies `BotServiceRbac` (the user must be in the tenant and have Azure
+  permissions) or `BotServiceTenant` (the user must be in the tenant).
+- **Defense in depth.** "Public network reachability doesn't mean anonymous access." Source
+  ranges are shared across tenants, so token validation is what proves a request is meant for
+  this agent.
+- **Egress is unchanged.** The setting only changes inbound reachability; tool calls keep using
+  your private-network egress rules.
+
+**Why it's preferred.** It's supported and GA. It adds no public ingress to your VNet and no
+Copilot Studio layer (no second orchestrator, no extra hop, no Copilot Credits for a front-door
+agent). The user's identity is enforced at Foundry through the Bot Service authorization scheme.
+It has the lowest operational overhead of any private option.
+
+**The trade-offs.** It's still a public route, even though Foundry manages and filters it, and
+some security standards forbid any. It has the published-agent UX limits (no streaming or
+citations). And it leaves an observability gap, described next.
+
+## 5. The catch: observability and chargeback without APIM
+
+Many organizations put API Management in front of their agents partly to capture **user-level
+metrics for agent and LLM usage** and to charge that usage back. Method 2 has no place for APIM in
+front of the agent:
+
+- The channel route is "a service-managed exception to the project's private-network
+  restrictions." There's no hop where you could insert a gateway. Putting your own gateway in
+  front is Method 4.
+- Even Method 4's gateway wouldn't see token counts. In the Bot Framework protocol, the agent's
+  reply goes back to Teams or Copilot as a separate outbound call, so a gateway in front of the
+  agent sees the user and the message, but not the reply or its token usage. In both methods,
+  token counts come from Foundry.
+
+**The user's identity does reach Foundry.** Foundry validates the signed channel token and
+applies the Bot Service authorization scheme, so it knows who the user is while it handles each
+message. **The open question is whether Foundry saves that ID with the run.** The published
+query reference for Foundry traces lists conversation ID, response ID, agent name and ID, model,
+and input and output token counts, but no user field.
+
+So user-level data has to come from other places. The diagram in the [README](../README.md) names
+the capture points:
+
+| # | Source | User? | Tokens? | Notes |
+|---|---|---|---|---|
+| C1 | Microsoft Purview audit (Copilot interaction records) | Yes | No | Which user used which agent, and when. Foundry apps are in Audit Standard. |
+| C2 | Microsoft 365 admin center Agents usage report | Yes | No | Active use per user and per agent; adoption only. |
+| C3 | Foundry server-side tracing → Application Insights | Not documented | Yes | Runs, tool calls, model, tokens per call. Turns on when Application Insights is connected. |
+| C4 | Hosted-agent telemetry (Fix 2) | Yes | Yes | Agent code stamps the user's ID next to token counts. |
+| C5 | Phase-2 gateway for the agent's own model calls | No | Yes | The caller is the project identity, not the user. |
+| C6 | APIM in front of a tool (for example Snowflake MCP) | Only if the tool runs as the user | No | Stays in Method 2 because it's on the agent's outbound path. |
+
+**Three ways to get per-user token data:**
+- **Fix 1: the platform records the user.** If the Teams or Copilot user's Entra object ID is
+  saved with each Foundry trace, join on it. Lowest effort, but undocumented.
+- **Fix 2: a hosted agent stamps the user.** Agent code handles each message and adds the user's
+  ID to its own telemetry next to the token counts. The trade-off is moving from a prompt agent
+  to code.
+- **Fix 3: an approximate join.** Match Purview audit records (user, agent, time) to Foundry
+  traces (agent, time) by time window. Acceptable for showback, but it breaks down when several
+  users are active at once.
+
+**What Method 2 can't do with any of these:** per-user token quotas or throttling. Limits exist
+only per model deployment, or per project through a gateway (C5). Agents that need per-user
+limits belong on Method 6B.
+
+### Method 2 vs Method 6B for observability and chargeback
+
+| Requirement | Method 2 (no APIM) | Method 6B (private APIM) |
+|---|---|---|
+| Who used which agent | Yes (C1, C2) | Yes |
+| Tokens and cost per agent and model | Yes (C3) | Yes |
+| Tokens per user | Only with Fix 1 or Fix 2; Fix 3 is approximate | Yes, built in (the user from the signed token joined to the token log) |
+| Per-user token quotas | No | Yes (`llm-token-limit` keyed on the user ID) |
+| Prompt and response audit | Foundry traces and Purview | APIM language-model log, Foundry traces and Purview |
+| Effort | Low, plus a platform answer or hosted-agent code | Low if APIM already exists |
+
+**The resulting guidance:** Method 2 gives the best native experience, and showback works today.
+Make per-user chargeback a **pilot exit criterion**: prove Fix 1 or Fix 2 before Method 2 becomes
+the default. Until then, run agents that need per-user chargeback or quotas on Method 6B.
+
+## 6. What this repo does about it
+
+This repo is that pilot, packaged so anyone can run it:
+
+- **It proves Method 2 works privately.** A Foundry project with PNA disabled (template 19,
+  Standard setup, BYO VNet) publishes both a prompt agent and a hosted agent to Microsoft 365
+  Copilot and Teams through the REST API, from a jump box inside the VNet.
+- **It captures every available signal in one Log Analytics workspace:** Purview audit (C1),
+  the optional Agents usage report (C2), Foundry server-side traces (C3), and hosted-agent spans
+  with the user's ID (C4). Optionally, it also captures tool calls through a mock Snowflake MCP
+  server and a private APIM tool gateway (C6).
+- **It turns that into showback and chargeback.** KQL functions count every model call once,
+  price it, and attribute it to a user through Fix 2, Fix 1 or Fix 3. Every chargeback row says
+  how it was attributed and how confident that is. A workbook and a monthly CSV export present
+  it.
+- **It answers the pilot exit criterion with evidence.** Scripted tests T1–T9 run against
+  ground-truth conversations and write a findings report that says which fix works and what to
+  do next:
+  - T2 passes: use Fix 1 for all agents.
+  - T2 fails but T4 or T5 passes: use Fix 2 for hosted agents, and Fix 3 for prompt agents if
+    its measured accuracy is good enough.
+  - Nothing passes: use Method 6B for the agents that need user-level chargeback or quotas.
+
+Start with the [README](../README.md), deploy with the [runbook](demo-runbook.md), and see real
+query output in the [telemetry walkthrough](telemetry-walkthrough.md).
+
+## 7. Decision guide
+
+- Can your security team accept a Foundry-managed, IP-filtered, token-authorized public route
+  for the Activity Protocol only? **Yes → Method 2** (with Method 3 for branding and a governed
+  rollout).
+- Does the agent need per-user chargeback or per-user token quotas? If yes, and Fix 1 or Fix 2
+  isn't proven (run this demo to find out), **→ Method 6B** for that agent.
+- If Method 2 is rejected, will they accept an ingress you own and inspect (firewall + APIM
+  `validate-jwt`)? **Yes → Method 4.**
+- Is no public ingress at all mandatory? **→ Method 6**, and pilot Method 7.
+- Does the experience need streaming, citations, Adaptive Cards or charts in Microsoft 365
+  Copilot? **→ Method 8.**
+- Should the Foundry agent be a skill Microsoft 365 Copilot calls, rather than a standalone
+  agent? **→ Method 9.**
+- Is it an autonomous agent with its own identity? **→ Method 10.**
+
+## 8. The other methods in brief
+
+- **Method 1, portal publish.** One click, and Foundry registers the bot. Not supported when PNA
+  is disabled.
+- **Method 3, download the package.** `POST …/agents/{agent}/microsoft365/zip` returns the same
+  validated package as publishing. Customize only the user-facing metadata and icons, then upload
+  it through Teams or the Microsoft 365 admin center. This is distribution, not networking: the
+  Activity endpoint still has to be reachable through Method 1, 2 or 4.
+- **Method 4, customer-managed ingress.** An Azure Bot messaging endpoint points at your own
+  hostname (for example `agent.contoso.com`). Your firewall forwards port 443 to APIM, which
+  terminates TLS, validates the Bot Framework token with `validate-jwt`, and forwards to the agent
+  over Private Link. Application Gateway can't validate Bot Service tokens. You own DNS, the
+  certificate, firewall rules and IP-range upkeep, and outbound access to
+  `smba.trafficmanager.net` for replies. Confirm with the Foundry product group how to bind a
+  Foundry agent to your own bot endpoint.
+- **Method 5, Copilot Studio front door with public APIM.** A thin Copilot Studio agent calls
+  APIM over the public internet, and APIM reaches the private agent through outbound VNet
+  integration. It works, but it has public APIM ingress and two orchestrators (latency and
+  Copilot Credits), usually loses the user's identity at the HTTP hop, and has to carry
+  conversation state across the boundary.
+- **Method 6, Copilot Studio over Power Platform VNet support.** A Power Platform enterprise
+  policy injects connector and flow calls into your delegated subnets, which removes public
+  ingress. Option A calls Foundry with a shared connection, so "Foundry sees that connection
+  user, not automatically the person chatting." Option B keeps APIM, made private, with per-user
+  OAuth.
+- **Method 6B, private APIM for chargeback.** Method 6 with APIM kept in the path: APIM validates
+  the user's token, logs it with a `trace` policy, logs token usage with language-model logging,
+  and enforces per-user limits with `llm-token-limit`. Don't put user IDs in metric dimensions:
+  APIM limits each dimension to 100 unique values and silently discards the rest.
+- **Method 7, A2A connected agent.** Enable incoming A2A on the Foundry agent and add it to a
+  Copilot Studio agent with OAuth 2.0. It may give a private, per-user path over a standard
+  protocol. Prove the private path in a pilot.
+- **Method 8, custom engine agent.** A small Microsoft 365 Agents SDK host calls the private
+  Foundry agent with SSO and on-behalf-of. It gives full control of the experience, at the cost
+  of pro-code ownership and a public messaging endpoint you own.
+- **Method 9, declarative agent with an MCP or API plugin.** APIM exposes one operation that
+  invokes the Foundry agent. It lives inside Microsoft 365 Copilot's own experience, but Copilot's
+  orchestrator, not the Foundry agent, owns the conversation, and the plugin endpoint must be
+  public HTTPS.
+- **Method 10, Agent 365 autopilot.** Hosted agents published with `publishAsAutopilot`. Built for
+  agents that act as themselves, not per-user chat assistants. Private-network handling isn't
+  documented.
+
+## Sources
+
+**Foundry**
+- [Publish agents to Microsoft Copilot and Microsoft Teams (portal)](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/publish-copilot?tabs=portal)
+- [Publish agents to Microsoft 365 and Teams by using the REST API](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/publish-copilot-virtual-network)
+- [Troubleshoot publishing agents to Microsoft Copilot and Microsoft Teams](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/troubleshoot-publish-copilot)
+- [Configure and share your Microsoft Foundry agent](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent)
+- [Configure agent endpoint authorization](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent-endpoint-authorization)
+- [Enable incoming A2A on a Foundry agent](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/enable-agent-to-agent-endpoint)
+- [Set up private networking for Foundry Agent Service](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/virtual-networks)
+- [Microsoft Agent 365 integration with Foundry](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-365-integration)
+
+**Copilot Studio and Power Platform**
+- [Add an Agent2Agent (A2A) agent as a connected agent](https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-experience/add-agent-to-agent)
+- [Use Virtual Network support for agent calls to private endpoints](https://learn.microsoft.com/en-us/microsoft-copilot-studio/admin-network-isolation-vnet)
+- [Microsoft Azure Virtual Network support for Power Platform](https://learn.microsoft.com/en-us/power-platform/admin/vnet-support-overview)
+
+**Observability and chargeback**
+- [Audit logs for Copilot and AI applications (Microsoft Purview)](https://learn.microsoft.com/en-us/purview/audit-copilot)
+- [Set up tracing in Microsoft Foundry](https://learn.microsoft.com/en-us/azure/foundry/observability/how-to/trace-agent-setup)
+- [Foundry tracing and data handling](https://learn.microsoft.com/en-us/azure/foundry/observability/concepts/trace-data)
+- [KQL templates for Foundry agent traces (microsoft/azure-skills)](https://github.com/microsoft/azure-skills/blob/main/skills/microsoft-foundry/foundry-agent/trace/references/kql-templates.md)
+- [Microsoft Copilot Agents usage report](https://learn.microsoft.com/en-us/microsoft-365/admin/activity-reports/microsoft-365-copilot-agents-new?view=o365-worldwide)
+- [AI gateway capabilities in Azure API Management](https://learn.microsoft.com/en-us/azure/api-management/genai-gateway-capabilities)
+- [Log token usage, prompts, and completions for language model APIs](https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-llm-logs)
+- [Bring your own model to Foundry Agent Service](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/ai-gateway)
+
+**Microsoft 365 extensibility and field guidance**
+- [Create and deploy a custom engine agent with the Microsoft 365 Agents SDK](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/create-deploy-agents-sdk)
+- [Configure remote MCP servers for Microsoft 365 Copilot plugins](https://learn.microsoft.com/en-us/plugins/configure-plugin-mcp-servers)
+- [Foundry agents and custom engine agents through the corporate firewall (Microsoft Tech Community)](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/foundry-agents-and-custom-engine-agents-through-the-corporate-firewall/4502218)
+- [Azure AI Landing Zones: connect Copilot Studio to a private Foundry agent](https://github.com/Azure/AI-Landing-Zones/blob/main/docs/agent-landing-zone/connect-copilot-studio.md)
