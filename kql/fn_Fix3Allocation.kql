@@ -1,0 +1,40 @@
+// fn_Fix3Allocation(start, end, windowSec, skewSec) (BUILD-SPEC 10.5)
+// Purpose:    Time-window allocation of C3 usage that has no user ID to the C1 audit users of
+//             the same Foundry agent.
+// Parameters: start:datetime, end:datetime; windowSec:int (match window, default 120 in the
+//             workbook); skewSec:int (median audit-to-span offset from test T3).
+// Output:     fn_PricedUsage columns plus UserKey (audit UserId, else UPN; empty when
+//             unattributed), Share, CandidateCount, AttributionMethod, Confidence.
+// Reads:      C3 through fn_PricedUsage(); C1 through fn_AuditInteractions(); AgentCatalog_CL.
+// Allocation:
+// - Exactly one candidate user: 100% to that user, Fix3-window, medium.
+// - Two or more: split evenly, Fix3-window-split, low.
+// - None: Unattributed, none (fn_Chargeback charges the agent owner's cost center).
+// KQL has no range join, so audit times are expanded into window-sized buckets and joined on
+// (agent, bucket), then filtered to |span time - (audit time - skew)| <= windowSec.
+let w = windowSec * 1s;
+let usage = fn_PricedUsage(start, end)
+    | where Source == "C3" and isempty(TraceUserId);
+let audit = fn_AuditInteractions(start - 1h, end + 1h)
+    | where isnotempty(FoundryAgentName)
+    | extend AuditUserId = coalesce(UserId, UserUpn)
+    | where isnotempty(AuditUserId)
+    | extend AdjTime = TimeGenerated - skewSec * 1s
+    | extend Bucket = range(bin(AdjTime - w, w), bin(AdjTime + w, w), w)
+    | mv-expand Bucket to typeof(datetime)
+    | project FoundryAgentName, Bucket, AdjTime, AuditUserId;
+let matched = usage
+    | extend Bucket = bin(TimeGenerated, w)
+    | join kind=inner audit on $left.AgentName == $right.FoundryAgentName, $left.Bucket == $right.Bucket
+    | where abs(datetime_diff('second', TimeGenerated, AdjTime)) <= windowSec
+    | summarize Candidates = make_set(AuditUserId) by DedupeKey;
+usage
+| join kind=leftouter matched on DedupeKey
+| project-away DedupeKey1
+| extend CandidateCount = coalesce(array_length(Candidates), 0)
+| extend Candidates = iff(CandidateCount == 0, dynamic([""]), Candidates)
+| mv-expand UserKey = Candidates to typeof(string)
+| project-away Candidates
+| extend Share = iff(CandidateCount == 0, 1.0, 1.0 / CandidateCount),
+         AttributionMethod = case(CandidateCount == 1, "Fix3-window", CandidateCount > 1, "Fix3-window-split", "Unattributed"),
+         Confidence        = case(CandidateCount == 1, "medium", CandidateCount > 1, "low", "none")

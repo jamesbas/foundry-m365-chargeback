@@ -1,0 +1,50 @@
+# Hosted agent definition (BUILD-SPEC 7.2). scripts/20-deploy-hosted-agent.ps1 runs
+# scripts/lib/hosted_agent.py, which zips src/ and requirements.txt, turns this file into a
+# HostedAgentDefinition and creates a new version (source-code deployment) only when something
+# changed.
+#
+# Deviations from BUILD-SPEC 7.2, approved in M5 (see infra/foundry/SOURCE.md):
+# - Not deployed with azd: the azure.ai.agents extension (1.2.0) creates an Azure Bot and Teams
+#   channel for every Activity-protocol agent during `azd deploy`; Method 2 publishing doesn't
+#   use one.
+# - Source-code deployment, not an image from the private registry: image versions pulled from
+#   template 19's private registry never started a session (agent_version_failed), while the
+#   same code deployed as source did.
+#
+# ${NAME} values come from the azd environment (azd env get-values).
+name: demo-hosted-agent
+description: Demo hosted agent (native Activity) that records the chargeback.turn span.
+
+# Container protocol 2.0.0 is required for the x-agent-user-id header.
+protocols:
+  - protocol: activity
+    version: 2.0.0
+
+# Same runtime and entry point as the foundry-samples Activity echo sample. The service installs
+# requirements.txt from the uploaded ZIP (remote_build).
+codeConfiguration:
+  runtime: python_3_13
+  entryPoint: [python, main.py]
+  dependencyResolution: remote_build
+
+container:
+  resources:
+    cpu: "0.5"
+    memory: 1Gi
+
+# Don't set APPLICATIONINSIGHTS_CONNECTION_STRING (the platform injects it) or any FOUNDRY_* or
+# AGENT_* name (reserved by the platform).
+env:
+  # gpt-6.2-sol by default (main.bicep hostedAgentModelDeploymentName); empty there means modelName.
+  MODEL_DEPLOYMENT_NAME: ${FOUNDRY_HOSTED_AGENT_MODEL_DEPLOYMENT_NAME}
+  LOG_MESSAGE_CONTENT: "false"
+  # GenAI instrumentations in the container record no message content (Learn: client-side
+  # tracing, default false; set explicitly here). C3 server-side content is removed at
+  # ingestion by infra/modules/trace-content-filter.bicep.
+  OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT: "false"
+  # M11 (optional): the mock Snowflake MCP server (or the APIM URL with M12); "none" when off.
+  MOCK_MCP_URL: ${MOCK_MCP_URL:-none}
+  PYTHONNOUSERSITE: "1"
+  # azure-ai-agentserver-core 2.3.0 exports to Application Insights with the agent's managed
+  # identity only when this is "entra"; the template's Application Insights has local auth off.
+  APPLICATIONINSIGHTS_AUTH_MODE: entra

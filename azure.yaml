@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+# azd project (BUILD-SPEC sections 4 and 5.1). Deploys into the existing resource group in
+# AZURE_RESOURCE_GROUP; set AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP and AZURE_LOCATION with
+# `azd env set` before `azd provision`.
+name: foundry-m365-publish-chargeback-demo
+
+infra:
+  provider: bicep
+  path: infra
+  module: main
+
+# After every `azd provision`: keep prompt and reply text out of readable trace tables (BUILD-SPEC 13).
+hooks:
+  postprovision:
+    shell: pwsh
+    run: ./scripts/07-protect-trace-content.ps1
+    continueOnError: false
+
+# The hosted agent (agents/hosted-agent, BUILD-SPEC 7.2) isn't an azd service. The azure.ai.agents
+# extension (1.2.0) creates an Azure Bot and Teams channel during `azd deploy` for every
+# Activity-protocol agent, and Method 2 publishing doesn't use one. Deploy it from inside the VNet
+# with scripts/20-deploy-hosted-agent.ps1 (source-code version created with the azure-ai-projects
+# SDK). See infra/foundry/SOURCE.md.
+
+services:
+  # Audit collector, C1 (BUILD-SPEC 6.5). `azd deploy collector` packages collector/ and deploys
+  # it to the Flex Consumption app tagged azd-service-name=collector. Runs from anywhere: the app's
+  # inbound endpoint is public; only its outbound traffic uses the jump box VNet.
+  collector:
+    project: ./collector
+    language: python
+    host: function

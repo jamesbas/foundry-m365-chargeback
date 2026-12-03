@@ -1,0 +1,29 @@
+// Fixture test: fn_ToolCalls (BUILD-SPEC 10.1, 6.9).
+// Three synthetic chargeback.tool.call spans from the mock: one with a user header (hosted agent), one
+// with only a validated token caller (entra mode), one with neither (prompt agent). Spans with
+// another name or outside the range are ignored. Two calls went through APIM (M12): the hosted-agent
+// call matches a gateway log row (CorrelationId), the token call matches APIM's request telemetry
+// in AppRequests (Properties["Request Id"]); the APIM request row itself isn't a tool call.
+let AppRequests = datatable(TimeGenerated:datetime, Id:string, OperationId:string, Name:string, AppRoleName:string, DurationMs:real, Success:bool, ResultCode:string, Properties:dynamic) [
+    datetime(2026-12-01T10:00:00Z), "t1", "o1", "chargeback.tool.call", "mock-snowflake-mcp", 120.0, true, "0", dynamic({"mcp.tool.name": "sql_execute", "chargeback.tool.status": "ok", "chargeback.tool.rows": 12, "chargeback.agent.name": "demo-hosted-agent", "chargeback.user.aad_object_id": "oid-u1", "chargeback.conversation.id": "conv-1", "mcp.session.id": "sess-1", "chargeback.apim.request_id": "req-1"}),
+    datetime(2026-12-01T10:01:00Z), "t2", "o2", "chargeback.tool.call", "mock-snowflake-mcp", 80.0, true, "0", dynamic({"mcp.tool.name": "list_tables", "chargeback.tool.status": "ok", "chargeback.tool.rows": 3, "chargeback.agent.name": "demo-prompt-agent", "chargeback.caller.oid": "foundry-identity", "chargeback.caller.appid": "app-x", "chargeback.apim.request_id": "req-2"}),
+    datetime(2026-12-01T10:02:00Z), "t3", "o3", "chargeback.tool.call", "mock-snowflake-mcp", 50.0, false, "0", dynamic({"mcp.tool.name": "sql_execute", "chargeback.tool.status": "rejected", "chargeback.tool.rows": 0, "chargeback.agent.name": "demo-prompt-agent"}),
+    datetime(2026-12-01T10:03:00Z), "t4", "o4", "GET /healthz", "mock-snowflake-mcp", 1.0, true, "200", dynamic({}),
+    datetime(2026-12-01T10:01:00Z), "a2", "o9", "POST /snowflake-mcp/mcp", "apim-demo East US 2", 90.0, true, "200", dynamic({"Service Type": "API Management", "Request Id": "req-2"}),
+    datetime(2026-12-03T10:00:00Z), "t5", "o5", "chargeback.tool.call", "mock-snowflake-mcp", 1.0, true, "0", dynamic({"mcp.tool.name": "sql_execute"})
+];
+let ApiManagementGatewayLogs = datatable(TimeGenerated:datetime, CorrelationId:string, ResponseCode:int, Url:string, Method:string) [
+    datetime(2026-12-01T10:00:00Z), "req-1", 200, "https://apim/snowflake-mcp/mcp", "POST",
+    datetime(2026-12-01T10:00:00Z), "req-other", 200, "https://apim/snowflake-mcp/mcp", "POST"
+];
+//#FUNCTIONS
+let calls = fn_ToolCalls(datetime(2026-12-01), datetime(2026-12-02));
+let callCount = toscalar(calls | count);
+let sources = toscalar(calls | order by TimeGenerated asc | summarize strcat_array(make_list(UserSource), ","));
+let gw = toscalar(calls | order by TimeGenerated asc | summarize strcat_array(make_list(ViaGateway), ","));
+let t1Row = toscalar(calls | where SpanId == "t1" | project strcat(Tool, "/", Status, "/", Rows, "/", AgentName, "/", UserHint));
+union
+    (print Check = "only chargeback.tool.call spans in range", Passed = callCount == 3, Detail = strcat("calls=", callCount)),
+    (print Check = "UserSource is header, token, none", Passed = sources == "header,token,none", Detail = sources),
+    (print Check = "joined to APIM gateway logs and request telemetry on the request ID", Passed = gw == "true,true,false", Detail = gw),
+    (print Check = "tool attributes flattened", Passed = t1Row == "sql_execute/ok/12/demo-hosted-agent/oid-u1", Detail = t1Row)

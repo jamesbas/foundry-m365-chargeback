@@ -1,0 +1,56 @@
+// fn_PricedUsage(start, end) (BUILD-SPEC 10.1, 11.2)
+// Purpose:    fn_ModelUsage plus estimated pay-as-you-go cost.
+// Parameters: start:datetime, end:datetime.
+// Output:     fn_ModelUsage columns plus ModelPrefix, DeploymentType, InputPer1M,
+//             CachedInputPer1M, OutputPer1M, Currency, PriceSource, LongContext (bool),
+//             Priced (bool), Cost (real). The *Per1M columns are the rates actually applied.
+// Reads:      C3 and C4 through fn_ModelUsage(); ModelPricing_CL (reference data).
+// Notes:
+// - Uses the latest loaded price row per ModelPrefix and the longest prefix that the response
+//   model starts with (response models carry a version suffix). Effective dating is a
+//   production follow-up (BUILD-SPEC 11.2).
+// - Cost = (input - cached) x InputPer1M/1M + cached x CachedInputPer1M/1M + output x OutputPer1M/1M.
+// - Long-context tier (for example gpt-6.2-sol): a model call whose input tokens exceed
+//   LongContextThreshold is priced at the Long* rates (Learn: "context" is the input tokens of one
+//   request). Rows loaded before the tier existed, or with a null threshold, use the base rates.
+// - Unpriced models and ProvisionedManaged (PTU) deployments get Cost 0; PTU cost is allocated by
+//   token share in the workbook (BUILD-SPEC 11.3).
+let prices = ModelPricing_CL
+    | summarize arg_max(TimeGenerated, *) by ModelPrefix
+    | where isnotempty(ModelPrefix)
+    | extend
+        LongContextThreshold = tolong(column_ifexists("LongContextThreshold", long(null))),
+        LongInputPer1M = todouble(column_ifexists("LongInputPer1M", real(null))),
+        LongCachedInputPer1M = todouble(column_ifexists("LongCachedInputPer1M", real(null))),
+        LongOutputPer1M = todouble(column_ifexists("LongOutputPer1M", real(null)))
+    | project ModelPrefix, DeploymentType, BaseInputPer1M = InputPer1M, BaseCachedInputPer1M = CachedInputPer1M,
+        BaseOutputPer1M = OutputPer1M, Currency, PriceSource = Source, LongContextThreshold, LongInputPer1M,
+        LongCachedInputPer1M, LongOutputPer1M;
+let usage = fn_ModelUsage(start, end);
+let modelPrices = usage
+    | distinct Model
+    | extend JoinKey = 1
+    | join kind=inner (prices | extend JoinKey = 1) on JoinKey
+    | where Model startswith ModelPrefix
+    | extend PrefixLength = strlen(ModelPrefix)
+    | summarize arg_max(PrefixLength, ModelPrefix, DeploymentType, BaseInputPer1M, BaseCachedInputPer1M,
+        BaseOutputPer1M, Currency, PriceSource, LongContextThreshold, LongInputPer1M, LongCachedInputPer1M,
+        LongOutputPer1M) by Model
+    | project-away PrefixLength;
+usage
+| join kind=leftouter modelPrices on Model
+| project-away Model1
+| extend LongContext = isnotnull(LongContextThreshold) and isnotnull(LongInputPer1M)
+    and isnotnull(LongCachedInputPer1M) and isnotnull(LongOutputPer1M) and InputTokens > LongContextThreshold
+| extend
+    InputPer1M = iff(LongContext, LongInputPer1M, BaseInputPer1M),
+    CachedInputPer1M = iff(LongContext, LongCachedInputPer1M, BaseCachedInputPer1M),
+    OutputPer1M = iff(LongContext, LongOutputPer1M, BaseOutputPer1M)
+| project-away BaseInputPer1M, BaseCachedInputPer1M, BaseOutputPer1M, LongContextThreshold, LongInputPer1M,
+    LongCachedInputPer1M, LongOutputPer1M
+| extend Priced = isnotempty(ModelPrefix) and DeploymentType != "ProvisionedManaged"
+| extend Cost = iff(Priced,
+    todouble(InputTokens - CachedInputTokens) * InputPer1M / 1000000.0
+      + todouble(CachedInputTokens) * CachedInputPer1M / 1000000.0
+      + todouble(OutputTokens) * OutputPer1M / 1000000.0,
+    0.0)

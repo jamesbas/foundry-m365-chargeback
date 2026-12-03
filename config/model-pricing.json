@@ -1,0 +1,33 @@
+{
+  "_comment": "Model prices for fn_PricedUsage (BUILD-SPEC 9.3, 11). FinOps fills in every null from the customer's rate card or the Azure retail prices for the deployed model and region; the repo never invents a price. scripts/50-load-reference-data.py refuses to load while any price is null. Keep filled-in prices in config/model-pricing.local.json (git-ignored), which the script prefers when it exists. longContext (optional) holds the prices for requests whose input tokens exceed thresholdInputTokens; a null threshold loads the tier without applying it.",
+  "currency": "USD",
+  "ptuOutputWeight": null,
+  "toolCallUnitCost": null,
+  "models": [
+    {
+      "modelPrefix": "gpt-4.1",
+      "deploymentType": "GlobalStandard",
+      "inputPer1M": null,
+      "cachedInputPer1M": null,
+      "outputPer1M": null,
+      "effectiveFrom": null,
+      "source": null
+    },
+    {
+      "modelPrefix": "gpt-6.2-sol",
+      "deploymentType": "GlobalStandard",
+      "inputPer1M": null,
+      "cachedInputPer1M": null,
+      "outputPer1M": null,
+      "longContext": {
+        "_comment": "VERIFY: the short/long-context input-token threshold on https://azure.microsoft.com/pricing/details/azure-openai/ (Learn: same threshold as OpenAI). Cache-write meters (30 min, 12 h) aren't modeled: C3 spans carry no cache-write count (BUILD-SPEC 9.3).",
+        "thresholdInputTokens": null,
+        "inputPer1M": null,
+        "cachedInputPer1M": null,
+        "outputPer1M": null
+      },
+      "effectiveFrom": null,
+      "source": null
+    }
+  ]
+}

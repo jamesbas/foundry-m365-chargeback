@@ -1,0 +1,12 @@
+// fn_AttributionCoverage(start, end, windowSec, skewSec) (BUILD-SPEC 10.1, 11.1)
+// Purpose:    Share of tokens and cost by attribution method and confidence.
+// Parameters: start:datetime, end:datetime, windowSec:int, skewSec:int (passed to fn_Chargeback).
+// Output:     AttributionMethod, Confidence, Tokens, Cost, TokenShare, CostShare (0..1).
+// Reads:      everything fn_Chargeback reads (C1, C3, C4 and reference data).
+let rows = fn_Chargeback(start, end, windowSec, skewSec);
+let totalTokens = toscalar(rows | summarize sum(TotalTokens));
+let totalCost = toscalar(rows | summarize sum(Cost));
+rows
+| summarize Tokens = sum(TotalTokens), Cost = sum(Cost) by AttributionMethod, Confidence
+| extend TokenShare = iff(totalTokens > 0, Tokens / totalTokens, 0.0),
+         CostShare  = iff(totalCost > 0, Cost / totalCost, 0.0)

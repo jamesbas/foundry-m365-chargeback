@@ -1,0 +1,29 @@
+// Fixture test: C3 + C4 de-duplication (BUILD-SPEC 10.3, check R1).
+// A hosted-agent model call appears twice: as the Foundry C3 "chat" span and as the agent's C4
+// chargeback.turn span, with the same gen_ai.response.id. A nested C3 "invoke_agent" span
+// also carries tokens. fn_ModelUsage must count every model call once and keep the C4 row.
+let AppDependencies = datatable(TimeGenerated:datetime, Id:string, OperationId:string, Name:string, AppRoleName:string, DurationMs:real, Success:bool, Properties:dynamic) [
+    datetime(2026-12-01T10:00:00Z), "c3-chat-r1", "op-1", "chat gpt-4.1-2025-04-14", "responsesapi", 900.0, true,
+        dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "r1", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20, "user.id": "agent-identity"}),
+    datetime(2026-12-01T10:00:01Z), "c4-r1", "op-1", "chargeback.turn", "demo-hosted-agent", 950.0, true,
+        dynamic({"gen_ai.response.id": "r1", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20, "chargeback.usage.cached_input_tokens": 0, "chargeback.user.aad_object_id": "oid-a", "chargeback.user.platform_id": "p-a", "chargeback.channel.id": "msteams", "chargeback.channel.conversation_id": "conv-1"}),
+    datetime(2026-12-01T10:00:00Z), "c3-agent-r1", "op-1", "invoke_agent demo-hosted-agent:6", "responsesapi", 1000.0, true,
+        dynamic({"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20}),
+    datetime(2026-12-01T11:00:00Z), "c3-chat-r2", "op-2", "chat gpt-4.1-2025-04-14", "responsesapi", 800.0, true,
+        dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "r2", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 50, "gen_ai.usage.output_tokens": 10, "gen_ai.usage.cache_read.input_tokens": 5}),
+    datetime(2026-12-01T11:00:00Z), "no-tokens", "op-2", "POST /responses", "responsesapi", 10.0, true,
+        dynamic({"gen_ai.operation.name": "chat"})
+];
+//#FUNCTIONS
+let mu = fn_ModelUsage(datetime(2026-12-01), datetime(2026-12-02));
+let rows = toscalar(mu | count);
+let keptSource = toscalar(mu | where DedupeKey == "r1" | project Source);
+let inputTotal = toscalar(mu | summarize sum(InputTokens));
+let cached = toscalar(mu | where DedupeKey == "r2" | project CachedInputTokens);
+let spans = toscalar(fn_FoundrySpans() | count);
+union
+    (print Check = "R1: one row per model call", Passed = rows == 2, Detail = strcat("rows=", rows)),
+    (print Check = "C4 row kept for a shared response ID", Passed = keptSource == "C4", Detail = strcat("source=", keptSource)),
+    (print Check = "nested invoke_agent tokens not counted", Passed = inputTotal == 150, Detail = strcat("input tokens=", inputTotal)),
+    (print Check = "C3 cached tokens read from gen_ai.usage.cache_read.input_tokens", Passed = cached == 5, Detail = strcat("cached=", cached)),
+    (print Check = "spans without token usage ignored", Passed = spans == 4, Detail = strcat("token spans=", spans))

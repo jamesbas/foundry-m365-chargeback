@@ -1,0 +1,7 @@
+# Mock Snowflake MCP server (BUILD-SPEC 6.9). Pinned; update deliberately.
+mcp==2.3.0
+uvicorn==0.54.0
+starlette==1.10.0
+azure-identity==1.27.0
+azure-monitor-opentelemetry==1.8.12
+PyJWT[crypto]==2.15.1

@@ -1,0 +1,7 @@
+# Python packages for the scripts in scripts/ (Python 3.11). Pinned; update deliberately.
+azure-ai-projects==2.11.0
+azure-identity==1.27.0
+azure-monitor-ingestion==1.1.0
+azure-monitor-query==2.0.0
+pyyaml==6.0.3
+requests==2.34.2

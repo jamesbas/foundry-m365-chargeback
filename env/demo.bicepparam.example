@@ -1,0 +1,61 @@
+// Standalone parameter file for the V7 fallback (BUILD-SPEC section 17), when azd can't deploy
+// into the existing resource group:
+//   Copy-Item env/demo.bicepparam.example env/demo.bicepparam   (git-ignored)
+//   az deployment group create --resource-group <existing resource group> `
+//     --template-file infra/main.bicep --parameters env/demo.bicepparam
+// With azd, don't edit this file: override values with `azd env set` (see infra/main.bicepparam).
+// Never put a subscription ID, resource group name or tenant ID in this file.
+using '../infra/main.bicep'
+
+param environmentName = '<azd environment name>'
+param location = 'eastus2'
+param namePrefix = 'fmpc'
+
+param modelName = 'gpt-4.1'
+param modelVersion = '2025-04-14'
+param modelSkuName = 'GlobalStandard'
+param modelCapacity = 30
+param additionalModels = [
+  {
+    name: 'gpt-6.2-sol'
+    version: '2026-11-17'
+    skuName: 'GlobalStandard'
+    capacity: 30
+  }
+]
+param hostedAgentModelDeploymentName = 'gpt-6.2-sol'
+
+param logRetentionDays = 30
+param appInsightsIngestionPublic = false
+
+param deployJumpbox = true
+param jumpboxLocation = ''
+param jumpboxVmSize = 'Standard_B2s'
+param jumpboxVnetAddressPrefix = '10.250.0.0/24'
+param jumpboxAdminUsername = 'azureuser'
+param jumpboxSshPublicKey = '<SSH public key, for example the contents of ~/.ssh/fmpc-jumpbox.pub>'
+param useDataCollectionEndpoint = false
+param deployCollector = true
+param useGraphBicepExtension = true
+param syncUserDirectory = false
+param collectorScheduleCron = '0 0 * * * *'
+param auditOperations = 'CopilotInteraction,ConnectedAIAppInteraction'
+
+param enableContainerRegistry = true
+// Leave empty and push images from the jump box; set your public IP range only to push from a laptop.
+param developerIpCidr = ''
+param enableKeyVault = false
+param enableModelGateway = false
+
+// Optional tool path (M11, M12). Both off by default.
+param deployMockTools = false
+param mockToolsAuthMode = 'none'
+param mockToolsImage = ''
+param deployToolGateway = false
+param apimSku = 'Developer'
+param apimPublisherEmail = '<publisher email, required when deployToolGateway = true>'
+param apimSubnetPrefix = ''
+
+// Entra object IDs of the operators, for example: [ '<object ID>' ]
+param operatorPrincipalIds = []
+param testUserGroupId = '<Entra group object ID of the test users>'

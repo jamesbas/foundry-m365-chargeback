@@ -1,0 +1,17 @@
+{
+  "_comment": "User to cost center mapping for UserDirectory_CL when syncUserDirectory is false (BUILD-SPEC 6.5, 9.3). Copy to config/cost-centers.json (git-ignored) and replace the example rows; scripts/50-load-reference-data.py loads it. userId is the Entra object ID; either userId or userUpn is required.",
+  "users": [
+    {
+      "userId": "00000000-0000-0000-0000-000000000001",
+      "userUpn": "first.user@contoso.com",
+      "department": "Finance",
+      "costCenter": "CC-1001"
+    },
+    {
+      "userId": "00000000-0000-0000-0000-000000000002",
+      "userUpn": "second.user@contoso.com",
+      "department": "Sales",
+      "costCenter": "CC-2002"
+    }
+  ]
+}

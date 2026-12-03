@@ -1,0 +1,17 @@
+// fn_Showback(start, end) (BUILD-SPEC 10.1, 11.1)
+// Purpose:    Tokens and estimated cost by day, agent and model (no user attribution).
+// Parameters: start:datetime, end:datetime.
+// Output:     Day, AgentName, Model, ModelCalls, InputTokens, OutputTokens, CachedInputTokens,
+//             TotalTokens, Cost, Currency.
+// Reads:      C3 and C4 through fn_PricedUsage().
+// Totals invariant (check R2): sum(Cost) here equals sum(Cost) from fn_Chargeback for the same range.
+fn_PricedUsage(start, end)
+| summarize
+    ModelCalls        = count(),
+    InputTokens       = sum(InputTokens),
+    OutputTokens      = sum(OutputTokens),
+    CachedInputTokens = sum(CachedInputTokens),
+    Cost              = sum(Cost),
+    Currency          = take_anyif(Currency, isnotempty(Currency))
+    by Day = startofday(TimeGenerated), AgentName, Model
+| extend TotalTokens = InputTokens + OutputTokens

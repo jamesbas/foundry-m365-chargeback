@@ -1,0 +1,63 @@
+// fn_Chargeback(start, end, windowSec, skewSec) (BUILD-SPEC 10.6)
+// Purpose:    Tokens and estimated cost by day, cost center, user, agent and model, with the
+//             attribution method and confidence of every row.
+// Parameters: start:datetime, end:datetime, windowSec:int, skewSec:int (passed to fn_Fix3Allocation).
+// Output:     Day, CostCenter, UserKey, UserUpn, AgentName, Model, AttributionMethod, Confidence,
+//             ModelCalls, InputTokens, OutputTokens, CachedInputTokens, TotalTokens, Cost.
+//             Token and cost columns are real because split rows carry a share.
+// Reads:      C3 and C4 through fn_PricedUsage() and fn_Fix3Allocation(); C1 through
+//             fn_AuditInteractions(); fn_PlatformUserMap(); UserDirectory_CL; AgentCatalog_CL.
+// Attribution paths, in priority order (every priced model call is in exactly one):
+// 1. Fix 2, C4 rows: Fix2-aadObjectId (high), Fix2-platformId-mapped (high),
+//    Fix2-platformId-opaque (medium), or Unattributed (none) when the span has no user ID.
+// 2. Fix 1, C3 rows with TraceUserId: Fix1-trace (high). Only produces rows if test T2 passes.
+// 3. Fix 3, other C3 rows: fn_Fix3Allocation (medium, low or none).
+// Cost center: UserDirectory_CL by object ID or UPN, else the agent owner's cost center from
+// AgentCatalog_CL, else "unassigned". User IDs are for attribution only, never authorization.
+// Totals invariant (check R2): sum(Cost) equals fn_Showback for the same range, within rounding.
+let priced = fn_PricedUsage(start, end);
+let platformMap = fn_PlatformUserMap();
+let fix2 = priced
+    | where Source == "C4"
+    | join kind=leftouter platformMap on PlatformUserId
+    | project-away PlatformUserId1
+    | extend UserKey = case(isnotempty(UserOid), UserOid, isnotempty(MappedOid), MappedOid, PlatformUserId),
+             AttributionMethod = case(
+                 isnotempty(UserOid), "Fix2-aadObjectId",
+                 isnotempty(MappedOid), "Fix2-platformId-mapped",
+                 isnotempty(PlatformUserId), "Fix2-platformId-opaque",
+                 "Unattributed"),
+             Confidence = case(
+                 isnotempty(UserOid) or isnotempty(MappedOid), "high",
+                 isnotempty(PlatformUserId), "medium",
+                 "none"),
+             Share = 1.0;
+let fix1 = priced
+    | where Source == "C3" and isnotempty(TraceUserId)
+    | extend UserKey = TraceUserId, AttributionMethod = "Fix1-trace", Confidence = "high", Share = 1.0;
+let fix3 = fn_Fix3Allocation(start, end, windowSec, skewSec);
+let directory = UserDirectory_CL
+    | summarize arg_max(TimeGenerated, *) by UserId, UserUpn
+    | extend Keys = pack_array(UserId, UserUpn)
+    | mv-expand Key = Keys to typeof(string)
+    | where isnotempty(Key)
+    | project TimeGenerated, Key = tolower(Key), DirUpn = UserUpn, DirCostCenter = CostCenter
+    | summarize arg_max(TimeGenerated, DirUpn, DirCostCenter) by Key
+    | project-away TimeGenerated;
+let owners = AgentCatalog_CL
+    | summarize arg_max(TimeGenerated, OwnerCostCenter) by FoundryAgentName
+    | project FoundryAgentName, OwnerCostCenter;
+union fix2, fix1, fix3
+| extend Key = tolower(UserKey)
+| join kind=leftouter directory on Key
+| join kind=leftouter owners on $left.AgentName == $right.FoundryAgentName
+| extend CostCenter = case(isnotempty(DirCostCenter), DirCostCenter, isnotempty(OwnerCostCenter), OwnerCostCenter, "unassigned"),
+         UserUpn    = case(isnotempty(DirUpn), DirUpn, UserKey contains "@", UserKey, "")
+| summarize
+    ModelCalls        = dcount(DedupeKey),
+    InputTokens       = sum(todouble(InputTokens) * Share),
+    OutputTokens      = sum(todouble(OutputTokens) * Share),
+    CachedInputTokens = sum(todouble(CachedInputTokens) * Share),
+    Cost              = sum(Cost * Share)
+    by Day = startofday(TimeGenerated), CostCenter, UserKey, UserUpn, AgentName, Model, AttributionMethod, Confidence
+| extend TotalTokens = InputTokens + OutputTokens

@@ -1,0 +1,6 @@
+region_id,region_name,timezone
+R1,North,America/New_York
+R2,South,America/Chicago
+R3,East,Europe/London
+R4,West,America/Los_Angeles
+R5,Central,Europe/Berlin

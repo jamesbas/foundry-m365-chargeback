@@ -1,0 +1,46 @@
+// Fixture test: Fix 3 time-window allocation (BUILD-SPEC 10.5).
+// Prompt-agent C3 calls a1..a4 have no user. Audit rows for the same agent (matched through the
+// catalog TitleId) give a single candidate for a1, two for a2 (one of them loaded twice by
+// overlapping collector windows), none for a3 (only a far audit row and another agent's row),
+// and one for a4 only when skewSec = 300.
+let AppDependencies = datatable(TimeGenerated:datetime, Id:string, OperationId:string, Name:string, AppRoleName:string, DurationMs:real, Success:bool, Properties:dynamic) [
+    datetime(2026-12-01T10:00:00Z), "a1", "o1", "chat gpt-4.1-2025-04-14", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "a1", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 10}),
+    datetime(2026-12-01T11:00:00Z), "a2", "o2", "chat gpt-4.1-2025-04-14", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "a2", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 10}),
+    datetime(2026-12-01T12:00:00Z), "a3", "o3", "chat gpt-4.1-2025-04-14", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "a3", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 10}),
+    datetime(2026-12-01T13:00:00Z), "a4", "o4", "chat gpt-4.1-2025-04-14", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "a4", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 10})
+];
+let AgentCatalog_CL = datatable(TimeGenerated:datetime, FoundryAgentName:string, FoundryAgentVersion:string, DisplayName:string, M365AppId:string, BotId:string, TitleId:string, PublishScope:string, OwnerCostCenter:string, Owner:string, ProjectName:string) [
+    datetime(2026-11-30T00:00:00Z), "demo-prompt-agent", "1", "Demo data assistant", "app-1", "bot-1", "T_1", "Shared", "cc-owner", "owner", "proj"
+];
+let CopilotAudit_CL = datatable(TimeGenerated:datetime, RecordId:string, Operation:string, RecordType:string, UserId:string, UserUpn:string, AgentId:string, AgentName:string, AgentVersion:string, AppIdentity:string, AppHost:string, ThreadId:string, ClientRegion:string, RawAuditData:dynamic) [
+    datetime(2026-12-01T10:00:30Z), "r1", "CopilotInteraction", "copilotInteraction", "oid-u1", "u1@example.com", "T_1", "Demo data assistant", "", "", "Teams", "t1", "NAM", dynamic({}),
+    datetime(2026-12-01T11:00:20Z), "r2", "CopilotInteraction", "copilotInteraction", "oid-u2", "u2@example.com", "T_1", "Demo data assistant", "", "", "Teams", "t2", "NAM", dynamic({}),
+    datetime(2026-12-01T11:00:20Z), "r2", "CopilotInteraction", "copilotInteraction", "oid-u2", "u2@example.com", "T_1", "Demo data assistant", "", "", "Teams", "t2", "NAM", dynamic({}),
+    datetime(2026-12-01T10:59:30Z), "r3", "CopilotInteraction", "copilotInteraction", "oid-u3", "u3@example.com", "T_1", "Demo data assistant", "", "", "Copilot", "t3", "NAM", dynamic({}),
+    datetime(2026-12-01T12:30:00Z), "r6", "CopilotInteraction", "copilotInteraction", "oid-u6", "u6@example.com", "T_1", "Demo data assistant", "", "", "Teams", "t6", "NAM", dynamic({}),
+    datetime(2026-12-01T12:00:10Z), "r7", "CopilotInteraction", "copilotInteraction", "oid-u7", "u7@example.com", "T_9", "Other agent", "", "", "Teams", "t7", "NAM", dynamic({}),
+    datetime(2026-12-01T13:05:00Z), "r5", "CopilotInteraction", "copilotInteraction", "oid-u5", "u5@example.com", "T_1", "Demo data assistant", "", "", "Teams", "t5", "NAM", dynamic({})
+];
+//#FUNCTIONS
+let f = fn_Fix3Allocation(datetime(2026-12-01), datetime(2026-12-02), 120, 0);
+let skewed = fn_Fix3Allocation(datetime(2026-12-01), datetime(2026-12-02), 120, 300);
+let audit = fn_AuditInteractions(datetime(2026-12-01), datetime(2026-12-02));
+let single = toscalar(f | where DedupeKey == "a1" | project strcat(UserKey, "/", AttributionMethod, "/", Confidence, "/", tolong(round(Share * 100))));
+let splitRows = toscalar(f | where DedupeKey == "a2" | summarize strcat(strcat_array(array_sort_asc(make_list(UserKey)), ","), "/", take_any(AttributionMethod), "/", take_any(Confidence), "/", tolong(round(sum(Share) * 100))));
+let noneRow = toscalar(f | where DedupeKey == "a3" | project strcat("[", UserKey, "]/", AttributionMethod, "/", Confidence, "/", tolong(round(Share * 100))));
+let noSkew = toscalar(f | where DedupeKey == "a4" | project AttributionMethod);
+let withSkew = toscalar(skewed | where DedupeKey == "a4" | project strcat(UserKey, "/", AttributionMethod));
+let auditRows = toscalar(audit | count);
+let auditMap = toscalar(audit | where RecordId == "r1" | project strcat(FoundryAgentName, "/", MatchedOn));
+let otherAgent = toscalar(audit | where RecordId == "r7" | project FoundryAgentName);
+let ownerCc = toscalar(fn_Chargeback(datetime(2026-12-01), datetime(2026-12-02), 120, 0) | where AttributionMethod == "Unattributed" | summarize make_set(CostCenter));
+union
+    (print Check = "one candidate -> Fix3-window, medium, 100%", Passed = single == "oid-u1/Fix3-window/medium/100", Detail = single),
+    (print Check = "two candidates -> Fix3-window-split, low, shares sum to 1", Passed = splitRows == "oid-u2,oid-u3/Fix3-window-split/low/100", Detail = splitRows),
+    (print Check = "no candidates -> Unattributed, none", Passed = noneRow == "[]/Unattributed/none/100", Detail = noneRow),
+    (print Check = "audit outside the window doesn't match", Passed = noSkew == "Unattributed", Detail = noSkew),
+    (print Check = "skewSec shifts the audit time into the window", Passed = withSkew == "oid-u5/Fix3-window", Detail = withSkew),
+    (print Check = "audit rows de-duplicated on RecordId", Passed = auditRows == 6, Detail = strcat("rows=", auditRows)),
+    (print Check = "audit AgentId maps through catalog TitleId", Passed = auditMap == "demo-prompt-agent/TitleId", Detail = auditMap),
+    (print Check = "unknown agent stays unmapped", Passed = otherAgent == "", Detail = strcat("[", otherAgent, "]")),
+    (print Check = "unattributed usage goes to the owner's cost center", Passed = tostring(ownerCc) == '["cc-owner"]', Detail = tostring(ownerCc))

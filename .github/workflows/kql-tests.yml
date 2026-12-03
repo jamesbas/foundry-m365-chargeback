@@ -1,0 +1,44 @@
+# KQL fixture tests and saved-function smoke run (BUILD-SPEC 15, optional, manual).
+# Runs tests/kql/run_kql_tests.py against a dev workspace. The fixtures use datatable() inputs,
+# so they read no real data.
+#
+# Setup (one time, not automated): create a federated credential (OIDC) for this repository on an
+# Entra app or user-assigned identity with Log Analytics Reader on the workspace, then set these
+# repository or environment variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID,
+# LOG_ANALYTICS_WORKSPACE_CUSTOMER_ID. No secrets are stored.
+name: kql-tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  kql:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install the query SDK
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r scripts/requirements.txt
+
+      - name: Sign in with OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Fixture tests
+        run: python tests/kql/run_kql_tests.py --workspace-id "${{ vars.LOG_ANALYTICS_WORKSPACE_CUSTOMER_ID }}"
+
+      - name: Saved-function smoke run
+        run: python tests/kql/run_kql_tests.py --smoke --workspace-id "${{ vars.LOG_ANALYTICS_WORKSPACE_CUSTOMER_ID }}"

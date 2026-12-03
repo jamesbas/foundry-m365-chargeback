@@ -1,0 +1,84 @@
+<!-- APIM tool gateway policy for the mock Snowflake MCP API (BUILD-SPEC 6.10, M12).
+     Mirrors how a customer's APIM in front of Snowflake MCP captures C6:
+     - Reads the JSON-RPC body (preserving it) for `method` and, on tools/call, `params.name`.
+     - Reads the x-chargeback-agent and x-chargeback-user-oid hints. They're set by agent code and are never
+       authentication.
+     - entra mode (named value mock-auth-mode): validates a Microsoft Entra token and reads
+       the caller's appid and oid.
+     - emit-metric chargeback.tool.calls with dimensions agent, tool, caller and userSource. Learn: at most
+       5 custom dimensions per policy and 100 unique values per dimension, so the user ID itself
+       goes in the trace record, not in a metric dimension.
+     - trace record "chargeback.tool.call" with agent, tool, user, caller and conversation. Trace
+       metadata values can't be empty (APIM fails the request with ExpressionValueValidationFailure),
+       so missing values are written as "none".
+     - Sends x-chargeback-apim-request-id (context.RequestId) to the mock, which records it on its span,
+       as the join key to ApiManagementGatewayLogs (fn_ToolCalls).
+     - forward-request buffer-response="false": each chunk goes straight back, so Streamable HTTP
+       and server-sent events work (Learn: forward-request).
+     No request or response bodies are logged. -->
+<policies>
+  <inbound>
+    <base />
+    <set-variable name="cbBody" value="@(context.Request.Body?.As&lt;string&gt;(preserveContent: true) ?? &quot;&quot;)" />
+    <set-variable name="cbMethod" value="@{
+      try {
+        var body = (string)context.Variables[&quot;cbBody&quot;];
+        if (string.IsNullOrWhiteSpace(body)) { return &quot;&quot;; }
+        var json = Newtonsoft.Json.Linq.JObject.Parse(body);
+        return (string)json[&quot;method&quot;] ?? &quot;&quot;;
+      } catch { return &quot;&quot;; }
+    }" />
+    <set-variable name="cbTool" value="@{
+      try {
+        if ((string)context.Variables[&quot;cbMethod&quot;] != &quot;tools/call&quot;) { return &quot;&quot;; }
+        var json = Newtonsoft.Json.Linq.JObject.Parse((string)context.Variables[&quot;cbBody&quot;]);
+        return (string)json[&quot;params&quot;]?[&quot;name&quot;] ?? &quot;&quot;;
+      } catch { return &quot;&quot;; }
+    }" />
+    <set-variable name="cbAgent" value="@(context.Request.Headers.GetValueOrDefault(&quot;x-chargeback-agent&quot;, &quot;none&quot;))" />
+    <set-variable name="cbUser" value="@(context.Request.Headers.GetValueOrDefault(&quot;x-chargeback-user-oid&quot;, &quot;&quot;))" />
+    <set-variable name="cbConversation" value="@(context.Request.Headers.GetValueOrDefault(&quot;x-chargeback-conversation-id&quot;, &quot;&quot;))" />
+    <set-variable name="cbCaller" value="none" />
+    <choose>
+      <when condition="@(&quot;{{mock-auth-mode}}&quot; == &quot;entra&quot;)">
+        <validate-azure-ad-token tenant-id="{{gateway-tenant-id}}" output-token-variable-name="cbJwt">
+          <audiences>
+            <audience>{{mock-auth-audience}}</audience>
+          </audiences>
+        </validate-azure-ad-token>
+        <set-variable name="cbCaller" value="@(((Jwt)context.Variables[&quot;cbJwt&quot;]).Claims.GetValueOrDefault(&quot;appid&quot;, ((Jwt)context.Variables[&quot;cbJwt&quot;]).Claims.GetValueOrDefault(&quot;azp&quot;, &quot;unknown&quot;)))" />
+      </when>
+    </choose>
+    <set-header name="x-chargeback-apim-request-id" exists-action="override">
+      <value>@(context.RequestId.ToString())</value>
+    </set-header>
+    <choose>
+      <when condition="@((string)context.Variables[&quot;cbMethod&quot;] == &quot;tools/call&quot;)">
+        <emit-metric name="chargeback.tool.calls" value="1" namespace="chargeback">
+          <dimension name="agent" value="@((string)context.Variables[&quot;cbAgent&quot;])" />
+          <dimension name="tool" value="@((string)context.Variables[&quot;cbTool&quot;])" />
+          <dimension name="caller" value="@((string)context.Variables[&quot;cbCaller&quot;])" />
+          <dimension name="userSource" value="@(string.IsNullOrEmpty((string)context.Variables[&quot;cbUser&quot;]) ? &quot;none&quot; : &quot;header&quot;)" />
+        </emit-metric>
+        <trace source="chargeback-tool-gateway" severity="information">
+          <message>chargeback.tool.call</message>
+          <metadata name="chargeback.agent.name" value="@((string)context.Variables[&quot;cbAgent&quot;])" />
+          <metadata name="mcp.tool.name" value="@(string.IsNullOrEmpty((string)context.Variables[&quot;cbTool&quot;]) ? &quot;unknown&quot; : (string)context.Variables[&quot;cbTool&quot;])" />
+          <metadata name="chargeback.user.aad_object_id" value="@(string.IsNullOrEmpty((string)context.Variables[&quot;cbUser&quot;]) ? &quot;none&quot; : (string)context.Variables[&quot;cbUser&quot;])" />
+          <metadata name="chargeback.caller.appid" value="@((string)context.Variables[&quot;cbCaller&quot;])" />
+          <metadata name="chargeback.conversation.id" value="@(string.IsNullOrEmpty((string)context.Variables[&quot;cbConversation&quot;]) ? &quot;none&quot; : (string)context.Variables[&quot;cbConversation&quot;])" />
+          <metadata name="chargeback.apim.request_id" value="@(context.RequestId.ToString())" />
+        </trace>
+      </when>
+    </choose>
+  </inbound>
+  <backend>
+    <forward-request buffer-response="false" timeout="120" />
+  </backend>
+  <outbound>
+    <base />
+  </outbound>
+  <on-error>
+    <base />
+  </on-error>
+</policies>

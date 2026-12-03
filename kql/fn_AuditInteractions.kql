@@ -1,0 +1,46 @@
+// fn_AuditInteractions(start, end) (BUILD-SPEC 10.1, 10.5)
+// Purpose:    De-duplicated C1 audit rows, mapped to the Foundry agent name through the catalog.
+// Parameters: start:datetime, end:datetime.
+// Output:     TimeGenerated, RecordId, Operation, RecordType, UserId, UserUpn, AgentId, AgentName,
+//             AppIdentity, AppHost, ThreadId, ClientRegion, FoundryAgentName (empty when no
+//             catalog key matches), MatchedOn (catalog column that matched).
+// Reads:      C1 CopilotAudit_CL; reference AgentCatalog_CL.
+// Notes:
+// - Overlapping collector windows load the same record more than once: de-duplicate on RecordId.
+// - Catalog candidate keys M365AppId, BotId, TitleId and DisplayName are matched
+//   case-insensitively against, in order of preference: the audit AgentId, every GUID inside
+//   AgentId, AgentName, and every GUID inside AppIdentity. Each catalog key also matches by the
+//   GUID inside it (TitleId is "T_<guid>"). Keys that point to more than one Foundry agent are
+//   ignored.
+// - Learn ("Audit logs for Copilot and AI applications"): AgentId is "<category>.<guid>" (for
+//   example CopilotStudio.CustomEngine.<guid>), AppIdentity is "<workload>.<appGroup>.<appName>"
+//   (ConnectedAIApp.Entra.<AppId> for registered apps). Test T1 reports which key matched on real
+//   records (MatchedOn); narrow the candidates after it.
+let keyNames = dynamic(["M365AppId", "BotId", "TitleId", "DisplayName"]);
+let guid = @"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})";
+let catalog = AgentCatalog_CL
+    | summarize arg_max(TimeGenerated, *) by FoundryAgentName, PublishScope
+    | extend Keys = pack_array(M365AppId, BotId, TitleId, DisplayName)
+    | mv-expand with_itemindex = KeyIndex Key = Keys to typeof(string)
+    | where isnotempty(Key)
+    | extend KeyName = tostring(keyNames[KeyIndex])
+    | mv-expand Form = array_concat(pack_array(Key), extract_all(guid, Key)) to typeof(string)
+    | extend MatchKey = tolower(Form)
+    | summarize FoundryAgentName = take_any(FoundryAgentName), KeyName = take_any(KeyName), Agents = dcount(FoundryAgentName) by MatchKey
+    | where Agents == 1
+    | project MatchKey, FoundryAgentName, KeyName;
+let audit = CopilotAudit_CL
+    | where TimeGenerated between (start .. end)
+    | summarize arg_max(TimeGenerated, *) by RecordId;
+let mapped = audit
+    | extend Candidates = array_concat(pack_array(AgentId), extract_all(guid, AgentId), pack_array(AgentName),
+        extract_all(guid, AppIdentity))
+    | mv-expand with_itemindex = Preference Candidate = Candidates to typeof(string)
+    | where isnotempty(Candidate)
+    | extend MatchKey = tolower(Candidate)
+    | join kind=inner catalog on MatchKey
+    | summarize arg_min(Preference, FoundryAgentName, KeyName) by RecordId;
+audit
+| join kind=leftouter mapped on RecordId
+| project TimeGenerated, RecordId, Operation, RecordType, UserId, UserUpn, AgentId, AgentName,
+    AppIdentity, AppHost, ThreadId, ClientRegion, FoundryAgentName, MatchedOn = KeyName

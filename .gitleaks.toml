@@ -1,0 +1,11 @@
+# gitleaks configuration: the default rules plus allowlisted false positives.
+# Only allowlist public identifiers here, never real secrets.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Built-in Azure role definition ID (Key Vault Secrets User) in the vendored Foundry template, not a secret"
+regexTarget = "line"
+regexes = [
+  '''keyVaultSecretsUserRoleGuid = '4633458b-17de-408a-b874-0445c86b69e6'''',
+]

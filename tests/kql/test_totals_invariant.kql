@@ -1,0 +1,57 @@
+// Fixture test: totals invariant and pricing (BUILD-SPEC 10.6, 11.2, check R2).
+// Mixes every attribution path (Fix 2 with a C3 duplicate, Fix 3 single/split/none) with
+// longest-prefix pricing, a superseded price row and an unpriced model. Allocated cost in
+// fn_Chargeback must equal fn_Showback, and token totals must match too.
+let AppDependencies = datatable(TimeGenerated:datetime, Id:string, OperationId:string, Name:string, AppRoleName:string, DurationMs:real, Success:bool, Properties:dynamic) [
+    datetime(2026-12-01T09:00:00Z), "c3-r1", "o1", "chat gpt-4.1-2025-04-14", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "r1", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20}),
+    datetime(2026-12-01T09:00:01Z), "c4-r1", "o1", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "r1", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20, "chargeback.usage.cached_input_tokens": 10, "chargeback.user.aad_object_id": "oid-u2", "chargeback.user.platform_id": "p2"}),
+    datetime(2026-12-01T10:00:00Z), "a1", "o2", "chat gpt-4.1-2025-04-14", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "a1", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 300, "gen_ai.usage.output_tokens": 30}),
+    datetime(2026-12-01T11:00:00Z), "a2", "o3", "chat gpt-4.1-2025-04-14", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "a2", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 333, "gen_ai.usage.output_tokens": 77}),
+    datetime(2026-12-01T12:00:00Z), "a3", "o4", "chat gpt-4o-mini", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "a3", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4o-mini", "gen_ai.usage.input_tokens": 50, "gen_ai.usage.output_tokens": 5}),
+    datetime(2026-12-01T12:30:00Z), "a5", "o5", "chat mystery-model", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "a5", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "mystery-model", "gen_ai.usage.input_tokens": 7, "gen_ai.usage.output_tokens": 3})
+];
+let ModelPricing_CL = datatable(TimeGenerated:datetime, ModelPrefix:string, DeploymentType:string, InputPer1M:real, CachedInputPer1M:real, OutputPer1M:real, Currency:string, EffectiveFrom:datetime, Source:string) [
+    datetime(2026-11-01T00:00:00Z), "gpt-4.1", "GlobalStandard", 9.0, 9.0, 99.0, "USD", datetime(2026-11-01), "superseded fixture row",
+    datetime(2026-11-20T00:00:00Z), "gpt-4.1", "GlobalStandard", 2.0, 0.5, 8.0, "USD", datetime(2026-11-20), "fixture",
+    datetime(2026-11-20T00:00:00Z), "gpt-4", "GlobalStandard", 1.0, 0.25, 3.0, "USD", datetime(2026-11-20), "fixture"
+];
+let AgentCatalog_CL = datatable(TimeGenerated:datetime, FoundryAgentName:string, FoundryAgentVersion:string, DisplayName:string, M365AppId:string, BotId:string, TitleId:string, PublishScope:string, OwnerCostCenter:string, Owner:string, ProjectName:string) [
+    datetime(2026-11-30T00:00:00Z), "demo-prompt-agent", "1", "Demo data assistant", "app-1", "bot-1", "T_1", "Shared", "cc-owner", "owner", "proj",
+    datetime(2026-11-30T00:00:00Z), "demo-hosted-agent", "6", "Demo hosted assistant", "app-2", "bot-2", "T_2", "Shared", "cc-owner", "owner", "proj"
+];
+let CopilotAudit_CL = datatable(TimeGenerated:datetime, RecordId:string, Operation:string, RecordType:string, UserId:string, UserUpn:string, AgentId:string, AgentName:string, AgentVersion:string, AppIdentity:string, AppHost:string, ThreadId:string, ClientRegion:string, RawAuditData:dynamic) [
+    datetime(2026-12-01T10:00:10Z), "r-1", "CopilotInteraction", "copilotInteraction", "oid-u1", "u1@example.com", "T_1", "Demo data assistant", "", "", "Teams", "t1", "NAM", dynamic({}),
+    datetime(2026-12-01T11:00:10Z), "r-2", "CopilotInteraction", "copilotInteraction", "oid-u2", "u2@example.com", "T_1", "Demo data assistant", "", "", "Teams", "t2", "NAM", dynamic({}),
+    datetime(2026-12-01T11:00:20Z), "r-3", "CopilotInteraction", "copilotInteraction", "oid-u3", "u3@example.com", "T_1", "Demo data assistant", "", "", "Teams", "t3", "NAM", dynamic({}),
+    datetime(2026-12-01T11:00:30Z), "r-4", "CopilotInteraction", "copilotInteraction", "", "u4@example.com", "T_1", "Demo data assistant", "", "", "Copilot", "t4", "NAM", dynamic({})
+];
+let UserDirectory_CL = datatable(TimeGenerated:datetime, UserId:string, UserUpn:string, Department:string, CostCenter:string, Source:string) [
+    datetime(2026-11-30T00:00:00Z), "oid-u2", "u2@example.com", "Finance", "cc-fin", "file",
+    datetime(2026-11-30T00:00:00Z), "", "u4@example.com", "Sales", "cc-sales", "file"
+];
+//#FUNCTIONS
+let range_start = datetime(2026-12-01);
+let range_end = datetime(2026-12-02);
+let showCost = toscalar(fn_Showback(range_start, range_end) | summarize sum(Cost));
+let cb = fn_Chargeback(range_start, range_end, 120, 0);
+let cbCost = toscalar(cb | summarize sum(Cost));
+let showTokens = toscalar(fn_Showback(range_start, range_end) | summarize sum(TotalTokens));
+let cbTokens = toscalar(cb | summarize sum(TotalTokens));
+let priced = fn_PricedUsage(range_start, range_end);
+let r1 = toscalar(priced | where DedupeKey == "r1" | project strcat(ModelPrefix, "/", PriceSource));
+let r1Cost = toscalar(priced | where DedupeKey == "r1" | project Cost);
+let expectedR1 = (90.0 * 2.0 + 10.0 * 0.5 + 20.0 * 8.0) / 1000000.0;
+let a3 = toscalar(priced | where DedupeKey == "a3" | project ModelPrefix);
+let a5 = toscalar(priced | where DedupeKey == "a5" | project not(Priced) and Cost == 0.0);
+let finCc = toscalar(cb | where UserKey == "oid-u2" | summarize make_set(CostCenter));
+let upnCc = toscalar(cb | where UserKey == "u4@example.com" | summarize make_set(strcat(CostCenter, "/", UserUpn)));
+let coverage = toscalar(fn_AttributionCoverage(range_start, range_end, 120, 0) | summarize round(sum(CostShare), 9));
+union
+    (print Check = "R2: chargeback cost equals showback cost", Passed = abs(cbCost - showCost) < 1e-12 and showCost > 0, Detail = strcat("chargeback=", cbCost, " showback=", showCost)),
+    (print Check = "R2: chargeback tokens equal showback tokens", Passed = abs(cbTokens - showTokens) < 1e-6, Detail = strcat("chargeback=", cbTokens, " showback=", showTokens)),
+    (print Check = "longest prefix, latest price row, cached tokens priced", Passed = r1 == "gpt-4.1/fixture" and abs(r1Cost - expectedR1) < 1e-15, Detail = strcat(r1, " cost=", r1Cost, " expected=", expectedR1)),
+    (print Check = "shorter prefix used when it's the only match", Passed = a3 == "gpt-4", Detail = a3),
+    (print Check = "unpriced model costs 0 and is flagged", Passed = a5 == true, Detail = strcat("unpriced and zero=", a5)),
+    (print Check = "directory cost center by object ID", Passed = tostring(finCc) == '["cc-fin"]', Detail = tostring(finCc)),
+    (print Check = "directory cost center by UPN", Passed = tostring(upnCc) == '["cc-sales/u4@example.com"]', Detail = tostring(upnCc)),
+    (print Check = "coverage shares sum to 1", Passed = coverage == 1, Detail = strcat("sum=", coverage))

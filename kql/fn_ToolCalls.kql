@@ -1,0 +1,56 @@
+// fn_ToolCalls(start, end) (BUILD-SPEC 10.1, 6.9, 6.10)
+// Purpose:    One row per tool call (C6) from the mock Snowflake MCP server's chargeback.tool.call spans,
+//             joined to the APIM tool gateway's logs when M12 is on. Empty when M11 is off.
+// Parameters: start:datetime, end:datetime.
+// Output:     TimeGenerated, OperationId, SpanId, AppRoleName, AgentName, Tool, Status, Rows,
+//             DurationMs, Success, CallerOid, CallerAppId, UserHint, ConversationId,
+//             McpSessionId, ApimRequestId, UserSource (header, token or none), ViaGateway (bool),
+//             GatewayResponseCode.
+// Reads:      C6 chargeback.tool.call spans in AppRequests / AppDependencies (role mock-snowflake-mcp);
+//             the APIM tool gateway's request telemetry in AppRequests (M12, Application Insights
+//             logger) and ApiManagementGatewayLogs (M12, resource-specific diagnostic settings).
+// Notes:
+// - UserSource: header when the agent set x-chargeback-user-oid (hosted agent), token when the
+//   validated token gave a caller oid (entra mode; expect the Foundry identity, not the user),
+//   otherwise none. Header values are hints set by agent code, not authenticated identity.
+// - Join key (M12): the gateway policy sends x-chargeback-apim-request-id = context.RequestId to the
+//   mock, which records it as chargeback.apim.request_id. APIM's own request telemetry carries the same
+//   value in Properties["Request Id"], and ApiManagementGatewayLogs carries it in CorrelationId
+//   (both checked on live data, December 2026). Either source marks the call ViaGateway.
+//   The union with an empty datatable keeps the function valid when M12 is off.
+let gateway = union isfuzzy=true
+    (ApiManagementGatewayLogs
+        | where TimeGenerated between ((start - 10m) .. (end + 10m))
+        | project ApimRequestId = tostring(CorrelationId), GatewayResponseCode = toint(ResponseCode)),
+    (AppRequests
+        | where TimeGenerated between ((start - 10m) .. (end + 10m))
+        | where tostring(Properties["Service Type"]) == "API Management"
+        | project ApimRequestId = tostring(Properties["Request Id"]), GatewayResponseCode = toint(ResultCode)),
+    (datatable(ApimRequestId:string, GatewayResponseCode:int)[])
+    | where isnotempty(ApimRequestId)
+    | summarize GatewayResponseCode = take_any(GatewayResponseCode) by ApimRequestId;
+union isfuzzy=true AppRequests, AppDependencies
+| where TimeGenerated between (start .. end)
+| where Name == "chargeback.tool.call"
+| extend P = Properties
+| project
+    TimeGenerated,
+    OperationId,
+    SpanId         = Id,
+    AppRoleName,
+    AgentName      = tostring(P["chargeback.agent.name"]),
+    Tool           = tostring(P["mcp.tool.name"]),
+    Status         = tostring(P["chargeback.tool.status"]),
+    Rows           = tolong(P["chargeback.tool.rows"]),
+    DurationMs,
+    Success,
+    CallerOid      = tostring(P["chargeback.caller.oid"]),
+    CallerAppId    = tostring(P["chargeback.caller.appid"]),
+    UserHint       = tostring(P["chargeback.user.aad_object_id"]),
+    ConversationId = tostring(P["chargeback.conversation.id"]),
+    McpSessionId   = tostring(P["mcp.session.id"]),
+    ApimRequestId  = tostring(P["chargeback.apim.request_id"])
+| extend UserSource = case(isnotempty(UserHint), "header", isnotempty(CallerOid), "token", "none")
+| join kind=leftouter gateway on ApimRequestId
+| project-away ApimRequestId1
+| extend ViaGateway = isnotnull(GatewayResponseCode)

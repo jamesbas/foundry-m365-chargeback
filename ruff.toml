@@ -1,0 +1,4 @@
+# ruff settings for scripts, agents and collector (Python 3.11, BUILD-SPEC Appendix A).
+target-version = "py311"
+# ruff also formats code blocks in Markdown; never rewrite the spec, which is the source of truth.
+extend-exclude = ["docs/BUILD-SPEC.md"]

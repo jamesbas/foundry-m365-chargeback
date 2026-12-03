@@ -1,0 +1,28 @@
+// Fixture test: platform ID mapping and Fix 2 attribution (BUILD-SPEC 10.4, 10.6).
+// p1 is always seen with oid A (mappable); p2 with A and B (ambiguous, never used); p3 never with
+// an object ID (opaque). fn_Chargeback must label each C4 row with the right method and confidence.
+let AppDependencies = datatable(TimeGenerated:datetime, Id:string, OperationId:string, Name:string, AppRoleName:string, DurationMs:real, Success:bool, Properties:dynamic) [
+    datetime(2026-12-01T10:00:00Z), "s1", "o1", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "m1", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1", "gen_ai.usage.input_tokens": 10, "gen_ai.usage.output_tokens": 1, "chargeback.user.platform_id": "p1", "chargeback.user.aad_object_id": "A"}),
+    datetime(2026-12-01T10:01:00Z), "s2", "o2", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "m2", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1", "gen_ai.usage.input_tokens": 10, "gen_ai.usage.output_tokens": 1, "chargeback.user.platform_id": "p1", "chargeback.user.aad_object_id": "A"}),
+    datetime(2026-12-01T10:02:00Z), "s3", "o3", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "m3", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1", "gen_ai.usage.input_tokens": 10, "gen_ai.usage.output_tokens": 1, "chargeback.user.platform_id": "p2", "chargeback.user.aad_object_id": "A"}),
+    datetime(2026-12-01T10:03:00Z), "s4", "o4", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "m4", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1", "gen_ai.usage.input_tokens": 10, "gen_ai.usage.output_tokens": 1, "chargeback.user.platform_id": "p2", "chargeback.user.aad_object_id": "B"}),
+    datetime(2026-12-01T10:04:00Z), "s5", "o5", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "m5", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1", "gen_ai.usage.input_tokens": 10, "gen_ai.usage.output_tokens": 1, "chargeback.user.platform_id": "p1"}),
+    datetime(2026-12-01T10:05:00Z), "s6", "o6", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "m6", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1", "gen_ai.usage.input_tokens": 10, "gen_ai.usage.output_tokens": 1, "chargeback.user.platform_id": "p3"}),
+    datetime(2026-12-01T10:06:00Z), "s7", "o7", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "m7", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-4.1", "gen_ai.usage.input_tokens": 10, "gen_ai.usage.output_tokens": 1})
+];
+//#FUNCTIONS
+let map = fn_PlatformUserMap();
+let cb = fn_Chargeback(datetime(2026-12-01), datetime(2026-12-02), 120, 0);
+let mapRows = toscalar(map | count);
+let p1 = toscalar(map | where PlatformUserId == "p1" | project strcat(MappedOid, "/", Pairs));
+let mapped = toscalar(cb | where AttributionMethod == "Fix2-platformId-mapped" | project strcat(UserKey, "/", Confidence, "/", ModelCalls));
+let direct = toscalar(cb | where AttributionMethod == "Fix2-aadObjectId" | summarize sum(ModelCalls));
+let opaque = toscalar(cb | where AttributionMethod == "Fix2-platformId-opaque" | project strcat(UserKey, "/", Confidence));
+let none = toscalar(cb | where AttributionMethod == "Unattributed" | project strcat(UserKey, "/", Confidence, "/", CostCenter));
+union
+    (print Check = "map keeps only unambiguous platform IDs", Passed = mapRows == 1, Detail = strcat("rows=", mapRows)),
+    (print Check = "p1 maps to A from two pairs", Passed = p1 == "A/2", Detail = p1),
+    (print Check = "opaque ID with a mapping -> Fix2-platformId-mapped, high", Passed = mapped == "A/high/1", Detail = mapped),
+    (print Check = "aadObjectId present -> Fix2-aadObjectId", Passed = direct == 4, Detail = strcat("calls=", direct)),
+    (print Check = "unmapped opaque ID -> Fix2-platformId-opaque, medium", Passed = opaque == "p3/medium", Detail = opaque),
+    (print Check = "C4 without user IDs -> Unattributed, none", Passed = none == "/none/unassigned", Detail = none)

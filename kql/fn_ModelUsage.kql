@@ -1,0 +1,29 @@
+// fn_ModelUsage(start, end) (BUILD-SPEC 10.3)
+// Purpose:    One row per model call: removes nested C3 spans and C3 spans duplicated by C4.
+// Parameters: start:datetime, end:datetime (TimeGenerated range, inclusive).
+// Output:     fn_FoundrySpans columns plus DedupeKey (response ID, else span ID), Priority and
+//             TokensFrom (C3 or C4: the span whose token counts were kept).
+// Reads:      C3 and C4 through fn_FoundrySpans().
+// Notes:
+// - Only C3 spans with gen_ai.operation.name in TokenSpanOps count. M7 data: C3 token usage is on
+//   "chat" spans only; "invoke_agent" spans carry none (validation item V3).
+// - A hosted agent's C4 span and the Foundry C3 chat span for the same model call share
+//   gen_ai.response.id (4 of 4 in M7 data, 4 of 4 for gpt-6.2-sol in M9). Keep the C4 row, which
+//   carries the user (check R1), but take each token count as the larger of the two: for
+//   gpt-6.2-sol the Responses API returns usage with every count 0 (seen in M9), so the C4 span
+//   has 0 tokens while the C3 chat span has the real counts. Prefer the C3 model name, which
+//   carries the model version.
+let TokenSpanOps = dynamic(["chat"]);
+fn_FoundrySpans()
+| where TimeGenerated between (start .. end)
+| where Source == "C4" or OpName in (TokenSpanOps)
+| extend DedupeKey = iff(isnotempty(ResponseId), ResponseId, SpanId),
+         Priority  = iff(Source == "C4", 2, 1)
+| summarize arg_max(Priority, *),
+    MaxInput = max(InputTokens), MaxOutput = max(OutputTokens), MaxCached = max(CachedInputTokens),
+    C3Model = take_anyif(Model, Source == "C3")
+    by DedupeKey
+| extend TokensFrom = iff(Source == "C4" and InputTokens == 0 and OutputTokens == 0 and (MaxInput > 0 or MaxOutput > 0), "C3", Source)
+| extend InputTokens = MaxInput, OutputTokens = MaxOutput, CachedInputTokens = MaxCached,
+         Model = iff(isnotempty(C3Model), C3Model, Model)
+| project-away MaxInput, MaxOutput, MaxCached, C3Model

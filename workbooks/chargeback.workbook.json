@@ -1,0 +1,624 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# Foundry agents in Microsoft 365: showback and chargeback\nEstimated model cost from C3 (Foundry traces) and C4 (hosted-agent spans), attributed to users through Fix 2, Fix 1 and Fix 3 (BUILD-SPEC 10). Prices come from `ModelPricing_CL`."
+      },
+      "name": "title"
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "parameters": [
+          {
+            "id": "ede3c7cc-7112-5f64-85a4-87c06026c9fd",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 604800000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "895f11a7-8932-5afc-b9c0-b750a2b41276",
+            "version": "KqlParameterItem/1.0",
+            "name": "WindowSec",
+            "label": "Fix 3 window (s)",
+            "type": 1,
+            "isRequired": true,
+            "value": "120",
+            "description": "Match window for the Fix 3 time join (BUILD-SPEC 10.5)."
+          },
+          {
+            "id": "b469c73e-6fdf-5131-a8a3-fdfeb2a6922d",
+            "version": "KqlParameterItem/1.0",
+            "name": "SkewSec",
+            "label": "Audit skew (s)",
+            "type": 1,
+            "isRequired": true,
+            "value": "0",
+            "description": "Median audit-to-span offset from test T3 (findings report)."
+          },
+          {
+            "id": "7e77e7ab-6c98-5c82-8779-6e726c1d205e",
+            "version": "KqlParameterItem/1.0",
+            "name": "Agent",
+            "label": "Agent",
+            "type": 2,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "fn_Showback({TimeRange:start}, {TimeRange:end}) | distinct AgentName | where isnotempty(AgentName) | order by AgentName asc",
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces"
+          },
+          {
+            "id": "5ff3b28a-21c7-5c2d-8e25-e31e8422f826",
+            "version": "KqlParameterItem/1.0",
+            "name": "CostCenter",
+            "label": "Cost center",
+            "type": 2,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "fn_Chargeback({TimeRange:start}, {TimeRange:end}, {WindowSec}, {SkewSec}) | distinct CostCenter | order by CostCenter asc",
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces"
+          },
+          {
+            "id": "36e10943-aad1-5378-83d3-f2e16aea1eda",
+            "version": "KqlParameterItem/1.0",
+            "name": "MinConfidence",
+            "label": "Minimum confidence",
+            "type": 2,
+            "isRequired": true,
+            "jsonData": "[{\"value\": \"high\"}, {\"value\": \"medium\"}, {\"value\": \"low\"}, {\"value\": \"none\", \"selected\": true}]",
+            "typeSettings": {
+              "showDefault": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": 11,
+      "name": "tabs",
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "tabs",
+        "links": [
+          {
+            "id": "28696c96-96af-5b48-a8f6-1c383dd2232f",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Overview",
+            "subTarget": "overview",
+            "style": "link"
+          },
+          {
+            "id": "5d912821-b904-5493-8b6d-79caa90538ae",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Showback",
+            "subTarget": "showback",
+            "style": "link"
+          },
+          {
+            "id": "ac0c6191-1263-5af2-a22c-5f851831800c",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Chargeback",
+            "subTarget": "chargeback",
+            "style": "link"
+          },
+          {
+            "id": "29485190-1506-5ee5-929f-24e82503ccf2",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Attribution quality",
+            "subTarget": "quality",
+            "style": "link"
+          },
+          {
+            "id": "64cf6cec-ad8e-57f6-82a1-8d2eb0fe5790",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Audit activity",
+            "subTarget": "audit",
+            "style": "link"
+          },
+          {
+            "id": "71560a3d-6fa6-52dc-b8eb-ac68561dde7b",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Tool calls",
+            "subTarget": "tools",
+            "style": "link"
+          },
+          {
+            "id": "daf1a0a5-ed3f-54ab-a596-7fa1f7fc42ff",
+            "cellValue": "selectedTab",
+            "linkTarget": "parameter",
+            "linkLabel": "Trace explorer",
+            "subTarget": "traces",
+            "style": "link"
+          }
+        ]
+      }
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let s = fn_Showback({TimeRange:start}, {TimeRange:end}) | where ('*' in ({Agent}) or AgentName in ({Agent}));\nlet cov = fn_AttributionCoverage({TimeRange:start}, {TimeRange:end}, {WindowSec}, {SkewSec});\nlet totalCost = toscalar(cov | summarize sum(Cost));\nlet covered = toscalar(cov | where Confidence in (\"high\", \"medium\") | summarize iff(totalCost > 0, sum(CostShare), sum(TokenShare)));\nlet users = toscalar(fn_AuditInteractions({TimeRange:start}, {TimeRange:end}) | summarize dcount(coalesce(UserId, UserUpn)));\nunion\n    (print Order = 1, Metric = \"Total tokens\", Value = todouble(toscalar(s | summarize sum(TotalTokens)))),\n    (print Order = 2, Metric = \"Estimated cost\", Value = todouble(toscalar(s | summarize sum(Cost)))),\n    (print Order = 3, Metric = \"Active users (C1)\", Value = todouble(users)),\n    (print Order = 4, Metric = \"Agents\", Value = todouble(toscalar(s | summarize dcount(AgentName)))),\n    (print Order = 5, Metric = \"Attribution coverage % (high or medium)\", Value = round(100.0 * coalesce(covered, 0.0), 1))\n| order by Order asc\n| project Metric, Value = coalesce(Value, 0.0)",
+              "size": 0,
+              "title": "Totals for the time range",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "tiles",
+              "tileSettings": {
+                "titleContent": {
+                  "columnMatch": "Metric",
+                  "formatter": 1
+                },
+                "leftContent": {
+                  "columnMatch": "Value",
+                  "formatter": 12,
+                  "formatOptions": {
+                    "palette": "auto"
+                  },
+                  "numberFormat": {
+                    "unit": 17,
+                    "options": {
+                      "style": "decimal",
+                      "maximumFractionDigits": 4
+                    }
+                  }
+                },
+                "showBorder": true
+              }
+            },
+            "name": "kpis"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_Showback({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize TotalTokens = sum(TotalTokens) by Day, AgentName\n| order by Day asc",
+              "size": 0,
+              "title": "Tokens per day by agent",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "barchart",
+              "chartSettings": {
+                "xAxis": "Day",
+                "yAxis": [
+                  "TotalTokens"
+                ],
+                "group": "AgentName",
+                "createOtherGroup": 0
+              }
+            },
+            "name": "tokens trend"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "overview"
+      },
+      "name": "overview tab"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_Showback({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize Cost = sum(Cost) by Day, AgentName\n| order by Day asc",
+              "size": 0,
+              "title": "Estimated cost by day and agent",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "barchart",
+              "chartSettings": {
+                "xAxis": "Day",
+                "yAxis": [
+                  "Cost"
+                ],
+                "group": "AgentName",
+                "createOtherGroup": 0
+              }
+            },
+            "name": "showback chart"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_Showback({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| project Day, AgentName, Model, ModelCalls, InputTokens, CachedInputTokens, OutputTokens, TotalTokens, Cost, Currency\n| order by Day desc, Cost desc",
+              "size": 0,
+              "title": "Tokens and estimated cost by agent, model and day",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table",
+              "showExportToExcel": true
+            },
+            "name": "showback grid"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "showback"
+      },
+      "name": "showback tab"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Rows labeled **medium** or **low** confidence are estimates from a time-window join. Use them for showback, not invoicing, unless FinOps accepts the accuracy measured in test T7.",
+              "style": "warning"
+            },
+            "name": "chargeback banner"
+          },
+          {
+            "type": 9,
+            "name": "ptu parameters",
+            "content": {
+              "version": "KqlParameterItem/1.0",
+              "style": "pills",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "parameters": [
+                {
+                  "id": "ef83491e-7c1c-51a9-898b-c6aa53c9a9e5",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "PtuMonthlyCost",
+                  "label": "PTU reserved cost for the range",
+                  "type": 1,
+                  "value": "0",
+                  "description": "FinOps input for provisioned (PTU) deployments (BUILD-SPEC 11.3). 0 for pay-as-you-go."
+                },
+                {
+                  "id": "2a8d7a61-ef43-5b7c-babd-c6d1651f3932",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "PtuOutputWeight",
+                  "label": "PTU output token weight",
+                  "type": 1,
+                  "value": "1",
+                  "description": "ptuOutputWeight from config/model-pricing.json."
+                }
+              ]
+            }
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let minRank = case('{MinConfidence}' == 'high', 3, '{MinConfidence}' == 'medium', 2, '{MinConfidence}' == 'low', 1, 0);\nlet rows = fn_Chargeback({TimeRange:start}, {TimeRange:end}, {WindowSec}, {SkewSec})\n    | where ('*' in ({Agent}) or AgentName in ({Agent}))\n    | where '*' in ({CostCenter}) or CostCenter in ({CostCenter})\n    | extend ConfidenceRank = case(Confidence == 'high', 3, Confidence == 'medium', 2, Confidence == 'low', 1, 0)\n    | where ConfidenceRank >= minRank\n    | extend PtuWeight = InputTokens + todouble({PtuOutputWeight}) * OutputTokens;\nlet totalWeight = toscalar(rows | summarize sum(PtuWeight));\nrows\n| summarize ModelCalls = sum(ModelCalls), InputTokens = sum(InputTokens), OutputTokens = sum(OutputTokens),\n    TotalTokens = sum(TotalTokens), Cost = sum(Cost), PtuWeight = sum(PtuWeight)\n    by CostCenter, UserUpn, UserKey, AgentName, Model, AttributionMethod, Confidence\n| extend AllocatedPtuCost = iff(totalWeight > 0, todouble({PtuMonthlyCost}) * PtuWeight / totalWeight, 0.0)\n| project-away PtuWeight\n| order by CostCenter asc, Cost desc",
+              "size": 0,
+              "title": "Chargeback by cost center, user and agent",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table",
+              "showExportToExcel": true
+            },
+            "name": "chargeback grid"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "chargeback"
+      },
+      "name": "chargeback tab"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_AttributionCoverage({TimeRange:start}, {TimeRange:end}, {WindowSec}, {SkewSec})\n| project Attribution = strcat(AttributionMethod, \" (\", Confidence, \")\"), CostShare = round(100.0 * CostShare, 1), TokenShare = round(100.0 * TokenShare, 1), Cost, Tokens\n| order by TokenShare desc",
+              "size": 0,
+              "title": "Share of cost and tokens by attribution method and confidence",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "barchart",
+              "chartSettings": {
+                "xAxis": "Attribution",
+                "yAxis": [
+                  "CostShare",
+                  "TokenShare"
+                ]
+              }
+            },
+            "name": "coverage"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_Fix3Allocation({TimeRange:start}, {TimeRange:end}, {WindowSec}, {SkewSec})\n| summarize Calls = dcount(DedupeKey), Single = dcountif(DedupeKey, AttributionMethod == \"Fix3-window\"),\n    Split = dcountif(DedupeKey, AttributionMethod == \"Fix3-window-split\"), Unattributed = dcountif(DedupeKey, AttributionMethod == \"Unattributed\")\n| extend AmbiguityRatePct = iff(Calls > 0, round(100.0 * Split / Calls, 1), 0.0)",
+              "size": 0,
+              "title": "Fix 3 outcomes for C3 calls without a user",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "fix3 ambiguity"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let spans = fn_ModelUsage({TimeRange:start}, {TimeRange:end}) | where Source == \"C3\" | project SpanTime = TimeGenerated, AgentName;\nfn_AuditInteractions({TimeRange:start}, {TimeRange:end})\n| where isnotempty(FoundryAgentName)\n| join kind=inner spans on $left.FoundryAgentName == $right.AgentName\n| extend OffsetSec = datetime_diff('second', TimeGenerated, SpanTime)\n| where abs(OffsetSec) <= 600\n| extend AbsOffset = abs(OffsetSec)\n| summarize arg_min(AbsOffset, OffsetSec) by RecordId\n| summarize Audits = count() by OffsetBucketSec = bin(OffsetSec, 10)\n| order by OffsetBucketSec asc",
+              "size": 0,
+              "title": "Audit-to-span offset (seconds, nearest C3 call of the same agent within 10 minutes; test T3 reports the median)",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "barchart",
+              "chartSettings": {
+                "xAxis": "OffsetBucketSec",
+                "yAxis": [
+                  "Audits"
+                ]
+              }
+            },
+            "name": "skew histogram"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "quality"
+      },
+      "name": "quality tab"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_AuditInteractions({TimeRange:start}, {TimeRange:end})\n| extend Agent = iff(isnotempty(FoundryAgentName), FoundryAgentName, AgentName)\n| summarize Interactions = count(), Threads = dcount(ThreadId), LastSeen = max(TimeGenerated) by UserUpn, Agent, AppHost\n| order by Interactions desc",
+              "size": 0,
+              "title": "C1: audit interactions per user, agent and host",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table",
+              "showExportToExcel": true
+            },
+            "name": "c1 activity"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "AgentsUsageReport_CL\n| where TimeGenerated between ({TimeRange:start} .. {TimeRange:end})\n| project TimeGenerated, ReportRefreshDate, ReportPeriod, UserUpn, AgentName, AgentId, LastActivityDate, ActivityCount\n| order by TimeGenerated desc",
+              "size": 0,
+              "title": "C2: Agents usage report rows (if imported with script 51)",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "c2 report"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "audit"
+      },
+      "name": "audit tab"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "*User IDs on tool calls come from agent-set headers, not authentication.* This tab is empty unless the mock Snowflake MCP tool (M11) is deployed. The gateway tile needs the APIM tool gateway (M12).",
+              "style": "info"
+            },
+            "name": "tools banner"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_ToolCalls({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize Calls = count(), SuccessRatePct = round(100.0 * countif(Success) / count(), 1), P50Ms = percentile(DurationMs, 50),\n    P95Ms = percentile(DurationMs, 95), WithUserPct = round(100.0 * countif(UserSource != \"none\") / count(), 1) by AgentName, Tool\n| order by Calls desc",
+              "size": 0,
+              "title": "Calls per agent and tool",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "tool calls"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_ToolCalls({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize Calls = count() by UserSource",
+              "size": 0,
+              "title": "Tool calls by user source",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "piechart"
+            },
+            "name": "user source"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "fn_ToolCalls({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| summarize MockCalls = count(), ViaGateway = countif(ViaGateway), GatewayErrors = countif(GatewayResponseCode >= 400) by AgentName, Tool\n| extend Reconciled = MockCalls == ViaGateway\n| order by MockCalls desc",
+              "size": 0,
+              "title": "Tool calls through the APIM gateway (M12, R3): mock spans matched to an ApiManagementGatewayLogs row",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "gateway reconcile"
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let toolOps = fn_ToolCalls({TimeRange:start}, {TimeRange:end}) | distinct OperationId;\nfn_ModelUsage({TimeRange:start}, {TimeRange:end})\n| where ('*' in ({Agent}) or AgentName in ({Agent}))\n| extend WithToolCall = OperationId in (toolOps)\n| summarize ModelCalls = count(), AvgTokens = round(avg(InputTokens + OutputTokens), 1) by AgentName, WithToolCall",
+              "size": 0,
+              "title": "Tokens per model call, with and without a tool call in the same operation (needs trace propagation to the mock)",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "tool tokens"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "tools"
+      },
+      "name": "tools tab"
+    },
+    {
+      "type": 12,
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 9,
+            "name": "conversation parameter",
+            "content": {
+              "version": "KqlParameterItem/1.0",
+              "style": "pills",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "parameters": [
+                {
+                  "id": "cca61b0b-cb6c-5b48-9c7e-307da5b2273d",
+                  "version": "KqlParameterItem/1.0",
+                  "name": "Conversation",
+                  "label": "Conversation",
+                  "type": 2,
+                  "query": "fn_FoundrySpans() | where TimeGenerated between ({TimeRange:start} .. {TimeRange:end}) and isnotempty(ConversationId) | summarize LastSeen = max(TimeGenerated) by ConversationId | order by LastSeen desc | project ConversationId",
+                  "typeSettings": {
+                    "showDefault": false
+                  },
+                  "queryType": 0,
+                  "resourceType": "microsoft.operationalinsights/workspaces"
+                }
+              ]
+            }
+          },
+          {
+            "type": 3,
+            "content": {
+              "version": "KqlItem/1.0",
+              "query": "let conv = fn_FoundrySpans() | where TimeGenerated between ({TimeRange:start} .. {TimeRange:end}) and ConversationId == '{Conversation}';\nlet responses = conv | where isnotempty(ResponseId) | distinct ResponseId;\nfn_FoundrySpans()\n| where TimeGenerated between ({TimeRange:start} .. {TimeRange:end})\n| where ConversationId == '{Conversation}' or ResponseId in (responses)\n| project TimeGenerated, Source, Name, AgentName, Model, InputTokens, CachedInputTokens, OutputTokens, ResponseId, OperationId\n| order by TimeGenerated asc",
+              "size": 0,
+              "title": "Token spans for the conversation, in time order (C4 spans and the C3 spans with the same response ID)",
+              "queryType": 0,
+              "resourceType": "microsoft.operationalinsights/workspaces",
+              "visualization": "table"
+            },
+            "name": "conversation spans"
+          },
+          {
+            "type": 1,
+            "content": {
+              "json": "To see the end-to-end transaction, open the Application Insights resource, select **Transaction search**, and search for the **OperationId**."
+            },
+            "name": "trace link"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "selectedTab",
+        "comparison": "isEqualTo",
+        "value": "traces"
+      },
+      "name": "traces tab"
+    }
+  ],
+  "fallbackResourceIds": [
+    "__WORKSPACE_ID__"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

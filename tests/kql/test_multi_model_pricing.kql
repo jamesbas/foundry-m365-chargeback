@@ -1,0 +1,58 @@
+// Fixture test: two models and the long-context price tier (BUILD-SPEC 5, 11.2, check R2).
+// demo-prompt-agent calls gpt-4.1; demo-hosted-agent calls gpt-6.2-sol (C3 chat span plus its
+// C4 turn span, counted once). gpt-6.2-sol has a long-context tier with a fixture threshold of
+// 1000 input tokens: h1 (900 input) is priced at the base rates, h2 (5000 input, 1000 cached) at
+// the long rates. gpt-6.2-astra has long prices but a null threshold, so it stays on base rates.
+// The prices below are fixture numbers, not real rates. h3 reproduces the M9 finding: the C4
+// span for a gpt-6.2-sol call has 0 tokens (the Responses API returned usage 0) and the C3 chat
+// span has the real counts.
+// Also checks that an audit AgentId in the documented "<category>.<guid>" form maps to the
+// catalog through the GUID in M365AppId.
+let AppDependencies = datatable(TimeGenerated:datetime, Id:string, OperationId:string, Name:string, AppRoleName:string, DurationMs:real, Success:bool, Properties:dynamic) [
+    datetime(2026-12-01T09:00:00Z), "p1", "o1", "chat gpt-4.1-2025-04-14", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "p1", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-4.1-2025-04-14", "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20}),
+    datetime(2026-12-01T10:00:00Z), "c3-h1", "o2", "chat gpt-6.2-sol-2026-11-17", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "h1", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-6.2-sol-2026-11-17", "gen_ai.usage.input_tokens": 900, "gen_ai.usage.output_tokens": 50}),
+    datetime(2026-12-01T10:00:01Z), "c4-h1", "o2", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "h1", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-6.2-sol-2026-11-17", "gen_ai.usage.input_tokens": 900, "gen_ai.usage.output_tokens": 50, "chargeback.usage.cached_input_tokens": 0, "chargeback.user.aad_object_id": "oid-u1"}),
+    datetime(2026-12-01T11:00:00Z), "c4-h2", "o3", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "h2", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-6.2-sol-2026-11-17", "gen_ai.usage.input_tokens": 5000, "gen_ai.usage.output_tokens": 100, "chargeback.usage.cached_input_tokens": 1000, "chargeback.user.aad_object_id": "oid-u2"}),
+    datetime(2026-12-01T11:30:00Z), "c3-h3", "o6", "chat gpt-6.2-sol-2026-11-17", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "h3", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-6.2-sol-2026-11-17", "gen_ai.usage.input_tokens": 300, "gen_ai.usage.output_tokens": 30}),
+    datetime(2026-12-01T11:30:01Z), "c4-h3", "o6", "chargeback.turn", "demo-hosted-agent", 1.0, true, dynamic({"gen_ai.response.id": "h3", "gen_ai.agent.name": "demo-hosted-agent", "gen_ai.response.model": "gpt-6.2-sol", "gen_ai.usage.input_tokens": 0, "gen_ai.usage.output_tokens": 0, "chargeback.usage.cached_input_tokens": 0, "chargeback.user.aad_object_id": "oid-u1"}),
+    datetime(2026-12-01T12:00:00Z), "s1", "o4", "chat gpt-6.2-astra", "responsesapi", 1.0, true, dynamic({"gen_ai.operation.name": "chat", "gen_ai.response.id": "s1", "gen_ai.agent.name": "demo-prompt-agent", "gen_ai.response.model": "gpt-6.2-astra", "gen_ai.usage.input_tokens": 5000, "gen_ai.usage.output_tokens": 10})
+];
+let ModelPricing_CL = datatable(TimeGenerated:datetime, ModelPrefix:string, DeploymentType:string, InputPer1M:real, CachedInputPer1M:real, OutputPer1M:real, Currency:string, EffectiveFrom:datetime, Source:string, LongContextThreshold:long, LongInputPer1M:real, LongCachedInputPer1M:real, LongOutputPer1M:real) [
+    datetime(2026-11-20T00:00:00Z), "gpt-4.1", "GlobalStandard", 2.0, 0.5, 8.0, "USD", datetime(2026-11-20), "fixture", long(null), real(null), real(null), real(null),
+    datetime(2026-11-20T00:00:00Z), "gpt-6.2-sol", "GlobalStandard", 1.0, 0.1, 10.0, "USD", datetime(2026-11-20), "fixture", 1000, 3.0, 0.3, 20.0,
+    datetime(2026-11-20T00:00:00Z), "gpt-6.2-astra", "GlobalStandard", 5.0, 0.5, 40.0, "USD", datetime(2026-11-20), "fixture", long(null), 9.0, 0.9, 90.0
+];
+let AgentCatalog_CL = datatable(TimeGenerated:datetime, FoundryAgentName:string, FoundryAgentVersion:string, DisplayName:string, M365AppId:string, BotId:string, TitleId:string, PublishScope:string, OwnerCostCenter:string, Owner:string, ProjectName:string) [
+    datetime(2026-11-30T00:00:00Z), "demo-prompt-agent", "1", "Demo data assistant", "11fd28b5-4452-4615-be3d-7046a6f31131", "bot-1", "T_1", "Shared", "cc-owner", "owner", "proj"
+];
+let CopilotAudit_CL = datatable(TimeGenerated:datetime, RecordId:string, Operation:string, RecordType:string, UserId:string, UserUpn:string, AgentId:string, AgentName:string, AgentVersion:string, AppIdentity:string, AppHost:string, ThreadId:string, ClientRegion:string, RawAuditData:dynamic) [
+    datetime(2026-12-01T09:00:20Z), "r1", "CopilotInteraction", "CopilotInteraction", "oid-u3", "u3@example.com", "CopilotStudio.CustomEngine.11FD28B5-4452-4615-BE3D-7046A6F31131", "Something else", "", "", "Teams", "t1", "NAM", dynamic({})
+];
+//#FUNCTIONS
+let range_start = datetime(2026-12-01);
+let range_end = datetime(2026-12-02);
+let priced = fn_PricedUsage(range_start, range_end);
+let h1 = toscalar(priced | where DedupeKey == "h1" | project strcat(ModelPrefix, "/", LongContext, "/", Cost));
+let h1Expected = (900.0 * 1.0 + 50.0 * 10.0) / 1000000.0;
+let h1Cost = toscalar(priced | where DedupeKey == "h1" | project Cost);
+let h2Cost = toscalar(priced | where DedupeKey == "h2" | project Cost);
+let h2Long = toscalar(priced | where DedupeKey == "h2" | project LongContext);
+let h2Expected = (4000.0 * 3.0 + 1000.0 * 0.3 + 100.0 * 20.0) / 1000000.0;
+let s1Cost = toscalar(priced | where DedupeKey == "s1" | project Cost);
+let s1Expected = (5000.0 * 5.0 + 10.0 * 40.0) / 1000000.0;
+let hostedRows = toscalar(fn_ModelUsage(range_start, range_end) | where AgentName == "demo-hosted-agent" | count);
+let h3 = toscalar(fn_ModelUsage(range_start, range_end) | where DedupeKey == "h3" | project strcat(Source, "/", TokensFrom, "/", InputTokens, "/", OutputTokens, "/", Model, "/", UserOid));
+let showCost = toscalar(fn_Showback(range_start, range_end) | summarize sum(Cost));
+let cb = fn_Chargeback(range_start, range_end, 120, 0);
+let cbCost = toscalar(cb | summarize sum(Cost));
+let models = toscalar(cb | summarize make_set(Model) | project strcat_array(array_sort_asc(set_Model), ","));
+let mapped = toscalar(fn_AuditInteractions(range_start, range_end) | where RecordId == "r1" | project strcat(FoundryAgentName, "/", MatchedOn));
+union
+    (print Check = "gpt-6.2-sol below the threshold uses base rates", Passed = abs(h1Cost - h1Expected) < 1e-15, Detail = strcat(h1, " expected=", h1Expected)),
+    (print Check = "gpt-6.2-sol above the threshold uses long-context rates", Passed = h2Long == true and abs(h2Cost - h2Expected) < 1e-15, Detail = strcat("long=", h2Long, " cost=", h2Cost, " expected=", h2Expected)),
+    (print Check = "null threshold keeps base rates", Passed = abs(s1Cost - s1Expected) < 1e-15, Detail = strcat("cost=", s1Cost, " expected=", s1Expected)),
+    (print Check = "hosted-agent gpt-6.2-sol calls counted once (C3 + C4)", Passed = hostedRows == 3, Detail = strcat("rows=", hostedRows)),
+    (print Check = "C4 with zero usage keeps its user and takes the C3 token counts", Passed = h3 == "C4/C3/300/30/gpt-6.2-sol-2026-11-17/oid-u1", Detail = h3),
+    (print Check = "R2 holds across both models", Passed = abs(cbCost - showCost) < 1e-12 and showCost > 0, Detail = strcat("chargeback=", cbCost, " showback=", showCost)),
+    (print Check = "chargeback carries both models", Passed = models == "gpt-4.1-2025-04-14,gpt-6.2-astra,gpt-6.2-sol-2026-11-17", Detail = models),
+    (print Check = "audit AgentId <category>.<GUID> maps through the catalog GUID", Passed = mapped == "demo-prompt-agent/M365AppId", Detail = mapped)

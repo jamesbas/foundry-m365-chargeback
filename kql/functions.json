@@ -1,0 +1,15 @@
+{
+  "description": "Saved KQL functions (BUILD-SPEC 10.1), in dependency order. kql-functions.bicep deploys them; tests/kql/run_kql_tests.py inlines them in this order. parameters uses the saved-function syntax 'name:type, ...'.",
+  "functions": [
+    { "name": "fn_FoundrySpans", "parameters": "" },
+    { "name": "fn_ModelUsage", "parameters": "start:datetime, end:datetime" },
+    { "name": "fn_PricedUsage", "parameters": "start:datetime, end:datetime" },
+    { "name": "fn_AuditInteractions", "parameters": "start:datetime, end:datetime" },
+    { "name": "fn_PlatformUserMap", "parameters": "" },
+    { "name": "fn_Fix3Allocation", "parameters": "start:datetime, end:datetime, windowSec:int, skewSec:int" },
+    { "name": "fn_Showback", "parameters": "start:datetime, end:datetime" },
+    { "name": "fn_Chargeback", "parameters": "start:datetime, end:datetime, windowSec:int, skewSec:int" },
+    { "name": "fn_AttributionCoverage", "parameters": "start:datetime, end:datetime, windowSec:int, skewSec:int" },
+    { "name": "fn_ToolCalls", "parameters": "start:datetime, end:datetime" }
+  ]
+}

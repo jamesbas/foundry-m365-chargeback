@@ -1,0 +1,5 @@
+{
+  "name": "demo-prompt-agent",
+  "model": "",
+  "description": "Demo data assistant for the Method 2 observability and chargeback demo. An empty model uses the FOUNDRY_MODEL_DEPLOYMENT_NAME azd value."
+}

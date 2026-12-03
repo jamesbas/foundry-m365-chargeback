@@ -1,0 +1,19 @@
+// fn_PlatformUserMap() (BUILD-SPEC 10.4)
+// Purpose:    Learned map from the opaque x-agent-user-id to an Entra object ID.
+// Parameters: none.
+// Output:     PlatformUserId, MappedOid, Pairs (times the pair was seen), LastSeen.
+// Reads:      C4 chargeback.turn spans in AppDependencies.
+// Notes:
+// - A C4 span that carries both chargeback.user.platform_id and chargeback.user.aad_object_id is a known pair.
+// - Platform IDs seen with more than one object ID are dropped: never use an ambiguous mapping.
+// - If test T4 shows aadObjectId never arrives, the map stays empty and opaque-only spans are
+//   reported as Fix2-platformId-opaque.
+AppDependencies
+| where Name == "chargeback.turn"
+| extend PlatformUserId = tostring(Properties["chargeback.user.platform_id"]),
+         UserOid        = tostring(Properties["chargeback.user.aad_object_id"])
+| where isnotempty(PlatformUserId) and isnotempty(UserOid)
+| summarize Pairs = count(), LastSeen = max(TimeGenerated) by PlatformUserId, UserOid
+| summarize arg_max(Pairs, UserOid, LastSeen), DistinctOids = dcount(UserOid) by PlatformUserId
+| where DistinctOids == 1
+| project PlatformUserId, MappedOid = UserOid, Pairs, LastSeen

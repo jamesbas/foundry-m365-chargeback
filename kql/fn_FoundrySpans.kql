@@ -1,0 +1,44 @@
+// fn_FoundrySpans() (BUILD-SPEC 10.2)
+// Purpose:    Every span that carries GenAI token usage, C3 and C4, with its attributes flattened.
+// Parameters: none.
+// Output:     TimeGenerated, OperationId, SpanId, Name, AppRoleName, SpanTable, Source (C3 or C4),
+//             OpName, ResponseId, ConversationId, AgentName, AgentId, Model, InputTokens,
+//             OutputTokens, CachedInputTokens, UserOid, PlatformUserId, TraceUserId, ChannelId.
+// Reads:      C3 Foundry server-side traces and C4 chargeback.turn spans, in the workspace
+//             tables AppDependencies and AppRequests (Properties column).
+// Notes:
+// - Never projects gen_ai.input.messages / gen_ai.output.messages: no prompt or reply text.
+// - Cached input tokens: C4 sets chargeback.usage.cached_input_tokens; C3 chat spans carry
+//   gen_ai.usage.cache_read.input_tokens and gen_ai.usage.cached_tokens (seen in M7 data).
+// - C3 spans also carry user.id, but for hosted agents it's the agent's own identity, not the
+//   person (checked in M7), so it isn't used as TraceUserId.
+union isfuzzy=true
+    (AppDependencies | extend SpanTable = "AppDependencies"),
+    (AppRequests | extend SpanTable = "AppRequests")
+| where isnotempty(Properties["gen_ai.usage.input_tokens"]) or isnotempty(Properties["gen_ai.usage.output_tokens"])
+| extend P = Properties
+| project
+    TimeGenerated,
+    OperationId,
+    SpanId = Id,
+    Name,
+    AppRoleName,
+    SpanTable,
+    Source            = iff(Name == "chargeback.turn", "C4", "C3"),
+    OpName            = tostring(P["gen_ai.operation.name"]),
+    ResponseId        = tostring(P["gen_ai.response.id"]),
+    ConversationId    = coalesce(tostring(P["gen_ai.conversation.id"]), tostring(P["chargeback.channel.conversation_id"])),
+    AgentName         = tostring(P["gen_ai.agent.name"]),
+    AgentId           = tostring(P["gen_ai.agent.id"]),
+    Model             = coalesce(tostring(P["gen_ai.response.model"]), tostring(P["gen_ai.request.model"])),
+    InputTokens       = tolong(P["gen_ai.usage.input_tokens"]),
+    OutputTokens      = tolong(P["gen_ai.usage.output_tokens"]),
+    CachedInputTokens = coalesce(
+        tolong(P["chargeback.usage.cached_input_tokens"]),
+        tolong(P["gen_ai.usage.cache_read.input_tokens"]),
+        tolong(P["gen_ai.usage.cached_tokens"]),
+        0),
+    UserOid           = tostring(P["chargeback.user.aad_object_id"]),
+    PlatformUserId    = tostring(P["chargeback.user.platform_id"]),
+    TraceUserId       = tostring(P["enduser.id"]),   // VERIFY (test T2): the Fix 1 attribute name, if one exists
+    ChannelId         = tostring(P["chargeback.channel.id"])

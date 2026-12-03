@@ -1,0 +1,24 @@
+slot,tester,agent,host,prompt,burst,tool,notes
+2026-12-03T15:00:00Z,tester1,demo-prompt-agent,Teams,What does showback mean for an AI agent?,false,false,
+2026-12-03T15:05:00Z,tester2,demo-prompt-agent,Teams,Give me one tip to keep prompt costs low.,false,false,
+2026-12-03T15:10:00Z,tester3,demo-prompt-agent,Teams,In two sentences: what is a cost center?,false,false,
+2026-12-03T15:15:00Z,tester1,demo-prompt-agent,Copilot,What is the difference between showback and chargeback?,false,false,
+2026-12-03T15:20:00Z,tester2,demo-prompt-agent,Copilot,Name three things that drive token usage.,false,false,
+2026-12-03T15:25:00Z,tester3,demo-prompt-agent,Copilot,What is a model deployment?,false,false,
+2026-12-03T15:30:00Z,tester1,demo-hosted-agent,Teams,Summarize what a FinOps team does in one sentence.,false,false,
+2026-12-03T15:35:00Z,tester2,demo-hosted-agent,Teams,What is a token in a language model?,false,false,
+2026-12-03T15:40:00Z,tester3,demo-hosted-agent,Teams,List two benefits of private networking.,false,false,
+2026-12-03T15:45:00Z,tester1,demo-hosted-agent,Copilot,What does an audit log record?,false,false,
+2026-12-03T15:50:00Z,tester2,demo-hosted-agent,Copilot,Explain cached input tokens in one sentence.,false,false,
+2026-12-03T15:55:00Z,tester3,demo-hosted-agent,Copilot,What is an Entra object ID?,false,false,
+2026-12-03T16:00:00Z,tester1,demo-prompt-agent,Teams,Burst: what is a budget alert?,true,false,All three testers send within one minute
+2026-12-03T16:00:00Z,tester2,demo-prompt-agent,Teams,Burst: what is a rate card?,true,false,All three testers send within one minute
+2026-12-03T16:00:00Z,tester3,demo-prompt-agent,Teams,Burst: what is a reserved capacity?,true,false,All three testers send within one minute
+2026-12-03T16:05:00Z,tester1,demo-prompt-agent,Copilot,Burst: what is an invoice?,true,false,All three testers send within one minute
+2026-12-03T16:05:00Z,tester2,demo-prompt-agent,Copilot,Burst: what is amortization?,true,false,All three testers send within one minute
+2026-12-03T16:05:00Z,tester3,demo-prompt-agent,Copilot,Burst: what is a tag policy?,true,false,All three testers send within one minute
+2026-12-03T16:10:00Z,tester1,demo-hosted-agent,Teams,Burst: what is a usage report?,true,false,All three testers send within one minute
+2026-12-03T16:10:00Z,tester2,demo-hosted-agent,Teams,Burst: what is a cost allocation rule?,true,false,All three testers send within one minute
+2026-12-03T16:10:00Z,tester3,demo-hosted-agent,Teams,Burst: what is unit economics?,true,false,All three testers send within one minute
+2026-12-03T16:15:00Z,tester1,demo-prompt-agent,Teams,Which region had the most contacts last month?,false,true,M11 only: needs the mock Snowflake tool
+2026-12-03T16:20:00Z,tester2,demo-hosted-agent,Copilot,What was the abandonment rate by region last week?,false,true,M11 only: needs the mock Snowflake tool
