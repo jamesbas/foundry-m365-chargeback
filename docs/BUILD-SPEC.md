@@ -30,7 +30,7 @@
 
 ### Why this demo exists
 
-Microsoft 365 Copilot and Teams can only call agent endpoints that are routable over the public internet, so a Foundry project with public network access disabled can't publish from the portal. Of the roughly ten ways to connect them, REST API publishing with `enable_m365_public_endpoint` (Method 2) is Microsoft's documented, GA path for private projects, and the preferred native one. But it leaves no place for APIM in front of the agent, which is where many organizations capture user-level usage for chargeback. This demo proves Method 2 on a private project and measures how well user-level showback and chargeback can be rebuilt without APIM (Fix 1, 2 and 3). The distinction that matters: per-user *tracking* can work without APIM, but per-user *enforcement* (token quotas, throttling) needs a gateway in front of the agent, which means Method 6B. The comparison of all the methods and the decision guide are in [why-method-2.md](why-method-2.md).
+Microsoft 365 Copilot and Teams can only call agent endpoints that are routable over the public internet, so a Foundry project with public network access disabled can't publish from the portal. Of the roughly ten ways to connect them, REST API publishing with `enable_m365_public_endpoint` (Method 2) is Microsoft's documented, GA path for private projects, and the preferred native one. But it leaves no place for APIM in front of the agent, which is where many organizations capture user-level usage for chargeback. This demo proves Method 2 on a private project and measures how well user-level showback and chargeback can be rebuilt without APIM (Fix 1, 2 and 3). The distinction that matters: per-user *tracking* can work without APIM, but per-user *enforcement* (token quotas, throttling) needs a gateway in front of the agent, which means Method 6B. Method 2 removes only that front-door position: an AI gateway on the agent's model calls (C5) or tool calls (C6) still fits, so large organizations can keep central model governance. The comparison of all the methods and the decision guide are in [why-method-2.md](why-method-2.md).
 
 ### Goals
 
@@ -48,7 +48,7 @@ Microsoft 365 Copilot and Teams can only call agent endpoints that are routable 
 
 - **Per-user token quotas or throttling.** They aren't possible in Method 2, because enforcement needs a gateway in front of the agent. Use Method 6B for agents that need them. Per-user *tracking* (showback and chargeback) doesn't need APIM: hosted agents get it through Fix 2, and prompt agents approximately through Fix 3, or exactly if Fix 1 holds. Method 6B is also the choice when an agent has to stay a prompt agent but needs exact per-user chargeback, or when policy requires a gateway-verified user identity.
 - **Any gateway in front of the agent.** That would be Method 4.
-- **C5**, the phase-2 model gateway. The repo carries a disabled feature flag only (Section 6.8).
+- **C5**, the AI gateway on the agent's model calls. The repo carries a disabled feature flag only (Section 6.8). It's out of scope to keep the demo focused on user attribution without a front door, not because Method 2 rules it out: Method 2 removes only the gateway position *in front of* the agent, and a gateway on the agent's model calls (C5) or tool calls (C6) still works. The README and `docs/why-method-2.md` explain the three gateway positions.
 - **A real Snowflake account or the customer's real Snowflake path** (Snowflake Cortex MCP over AWS PrivateLink). The demo stands in for it with a mock MCP server that returns synthetic data (M11, optional) and, optionally, a private APIM in front of it (M12).
 - **Production hardening:** multi-region, customer-managed keys, private Log Analytics query access, Agent 365 autopilots.
 
@@ -138,7 +138,7 @@ Copy `method-02b-observability-chargeback.png` from the companion document into 
 | C2 | Microsoft 365 admin center Agents usage report | Optional | Manual CSV export, import script, `AgentsUsageReport_CL` |
 | C3 | Foundry server-side tracing | **Yes** | Project connection to Application Insights (project managed identity) |
 | C4 | Hosted-agent telemetry (Fix 2) | **Yes** | OpenTelemetry span `chargeback.turn` from the hosted agent's code |
-| C5 | Phase-2 model gateway | No (flag only) | `enableModelGateway = false` |
+| C5 | AI gateway on the agent's model calls (compatible with Method 2) | No (flag only; out of scope) | `enableModelGateway = false` |
 | C6 | Tool-call telemetry (at the customer: APIM in front of Snowflake MCP) | Optional | The mock MCP server's own spans (M11), plus APIM gateway logs when `deployToolGateway = true` (M12). No real Snowflake |
 
 ---
@@ -511,7 +511,7 @@ Look up built-in role IDs by name at build time (`az role definition list --name
 | APIM identity (M12) | Monitoring Metrics Publisher | Application Insights | C6 gateway logs with Entra auth (the logger uses `identityClientId: 'SystemAssigned'`; confirmed on Learn and working in M12) | Bicep (6.10) |
 | Operators | Foundry Project Manager | Foundry project | Only if an MCP project connection is created (`mockToolsAuthMode = entra`) | Bicep |
 
-`enableModelGateway` (C5) only adds a TODO in the README pointing to "Bring your own model to Foundry Agent Service" and "Configure Azure AI Gateway in your Foundry resources". It deploys nothing.
+`enableModelGateway` (C5) deploys nothing. The README section "Method 2 removes one gateway position, not the AI gateway" and `docs/architecture.md` ("Gateway positions and C5") point to "Bring your own model to Foundry Agent Service" and "Configure Azure AI Gateway in your Foundry resources", and explain that a model-call gateway is compatible with Method 2 but never sees the user.
 
 ### 6.9 Mock Snowflake MCP tool, optional (`modules/mock-tools.bicep`, `tools/mock-snowflake-mcp/`, M11)
 

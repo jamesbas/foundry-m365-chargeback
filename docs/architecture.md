@@ -112,8 +112,25 @@ sequenceDiagram
 | C2 | Microsoft 365 admin center Agents usage report | `AgentsUsageReport_CL` | UPN, per agent | Optional manual CSV import (script 51) |
 | C3 | Foundry server-side tracing | `AppDependencies` / `AppRequests` | None documented (Fix 1 is test T2) | Working; message attributes stripped at ingestion |
 | C4 | Hosted-agent `chargeback.turn` span | `AppDependencies` | `aadObjectId` and `x-agent-user-id` (Fix 2) | Working |
-| C5 | Phase-2 model gateway | — | — | Out of scope (`enableModelGateway = false`) |
+| C5 | AI gateway for the agent's model calls (APIM or Azure AI Gateway) | Gateway logs and metrics | No: the caller is the project identity | **Out of scope in this demo** (`enableModelGateway = false` deploys nothing). Not ruled out by Method 2; see [Gateway positions](#gateway-positions-and-c5) |
 | C6 | Tool-call telemetry (mock MCP, APIM) | `AppDependencies` (mock spans); `AppRequests`, `AppTraces`, `AppMetrics` and `ApiManagementGatewayLogs` (APIM) | Header hint (hosted agent) or token | Working for direct calls with M11 and M12: the hosted agent's calls carry the user, the prompt agent's carry only the agent name |
+
+## Gateway positions and C5
+
+Method 2 removes only one of the three places APIM can sit, the one **in front of the agent**,
+because Microsoft 365 channel traffic arrives on a Foundry-managed route. The other two still
+work with Method 2:
+
+| Position | In this demo | Notes |
+|---|---|---|
+| In front of the agent (front door) | Not possible with Method 2 | Needed for per-user quotas, throttling and a gateway-verified identity. Methods 4 and 6B keep it. Even there, it sees one request per agent call, not the model calls inside the run or the reply that goes back to Teams separately |
+| Behind the agent, on its model calls (AI gateway, **C5**) | **Out of scope**: `enableModelGateway = false` deploys nothing | Compatible with Method 2. It would add per-project or per-agent token limits, routing and failover across deployments, PTU spillover, semantic caching and content safety for every model call. It never sees the user (the on-behalf-of token goes to tools, not the model gateway). Some Foundry features (Foundry IQ, agent memory, guardrails) don't support connected models, and the gateway must be reachable from Foundry's managed inference plane, not just the VNet. Start with *Bring your own model to Foundry Agent Service* and *Configure Azure AI Gateway in your Foundry resources* |
+| Behind the agent, on its tool calls (C6) | Optional M12: an internal APIM in front of the mock MCP server | Shows how a tool gateway logs tool calls, and learns the user only when the agent sends it |
+
+C5 was left out to keep the demo focused on what's new about Method 2: user attribution without
+a front door. If you add it, its logs give a second, independent record of tokens per model call
+alongside C3, but they don't carry the user, so attribution still goes through Fix 1, 2 or 3. The full
+comparison is in [why-method-2.md](why-method-2.md#method-2-removes-one-gateway-position-not-the-ai-gateway).
 
 ## Trust boundaries
 

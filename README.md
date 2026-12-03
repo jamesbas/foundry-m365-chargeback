@@ -77,6 +77,35 @@ attribution can run as hosted agents (Fix 2), or when approximate attribution fo
 (Fix 3) is acceptable. Method 6B has its own costs: a Copilot Studio front door, two orchestrators,
 Copilot Credits, and a per-user OAuth connector that needs a pilot.
 
+### Method 2 removes one gateway position, not the AI gateway
+
+APIM can sit in three places. Method 2 gives up only the first one:
+
+| Position | What it governs | With Method 2? |
+|---|---|---|
+| **In front of the agent** (front door) | Calls from users or channels to the agent: per-user quotas and throttling, a gateway-verified user identity, one policy point and edge logging for every agent invocation | **No.** Microsoft 365 channel traffic arrives on a Foundry-managed route, so there's no hop for a gateway. Methods 4 and 6B keep this position. |
+| **Behind the agent, on its model calls** (AI gateway, C5) | Every model call the agent makes: token metrics and per-project or per-agent limits, load balancing and failover across deployments, PTU spillover, semantic caching, content safety | **Yes.** Foundry agents can call models through APIM or Azure AI Gateway. This demo leaves it out of scope (`enableModelGateway = false`), but Method 2 doesn't rule it out. |
+| **Behind the agent, on its tool calls** (C6) | Calls from the agent to MCP servers and APIs | **Yes.** The demo's optional M12 puts APIM in front of a mock MCP tool. |
+
+A front door wouldn't see everything anyway. It sees one request per agent call, not the model
+and tool calls inside the run, and with Microsoft 365 traffic it doesn't see the reply, which goes
+back to Teams as a separate call. That detail comes from Foundry's own tracing (C3). A model-call
+gateway, for its part, never sees the user (the user's on-behalf-of token goes to tools, not to
+the model gateway). Some Foundry features (Foundry IQ, agent memory, guardrails) also don't
+support connected models, and the gateway must be reachable from Foundry's managed inference
+plane, which is why it's usually a later phase.
+
+**For a large organization:** an AI gateway is still the right call for central model governance,
+and it combines with either method:
+- **Method 2 + AI gateway on model calls + APIM on tools:** central model and tool governance,
+  plus per-user *tracking* through Fix 2 or Fix 3 (this demo), but no per-user *enforcement*.
+- **Method 6B (APIM front door), optionally plus the same AI gateway:** adds per-user enforcement
+  and a gateway-verified identity, at the cost of a Copilot Studio front door.
+
+To add the model-call gateway, see
+[Bring your own model to Foundry Agent Service](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/ai-gateway)
+and [Configure Azure AI Gateway in your Foundry resources](https://learn.microsoft.com/en-us/azure/foundry/configuration/enable-ai-api-management-gateway-portal).
+
 **What this repo answers.** Can Method 2 still deliver showback and per-user chargeback? The demo
 captures every available signal (Purview audit, Foundry traces, hosted-agent spans with the
 user's ID, and optional tool-call telemetry), attributes each model call through three
@@ -101,7 +130,8 @@ guide are in [docs/why-method-2.md](docs/why-method-2.md).
 It doesn't do: per-user token quotas or throttling (they need a gateway in front of the agent, so
 use Method 6B; per-user *tracking* doesn't, see
 [Tracking vs enforcing](#tracking-usage-per-user-vs-enforcing-limits-per-user-when-you-need-apim-method-6b)), any gateway in front of the
-agent (Method 4), the phase-2 model gateway (C5, a disabled flag only), a real Snowflake account
+agent (Method 4), the phase-2 model gateway (C5: out of scope here, but compatible with Method 2,
+see [three gateway positions](#method-2-removes-one-gateway-position-not-the-ai-gateway)), a real Snowflake account
 (M11/M12 use a mock), or production hardening (multi-region, customer-managed keys, private
 Log Analytics query access).
 

@@ -136,7 +136,7 @@ the capture points:
 | C2 | Microsoft 365 admin center Agents usage report | Yes | No | Active use per user and per agent; adoption only. |
 | C3 | Foundry server-side tracing → Application Insights | Not documented | Yes | Runs, tool calls, model, tokens per call. Turns on when Application Insights is connected. |
 | C4 | Hosted-agent telemetry (Fix 2) | Yes | Yes | Agent code stamps the user's ID next to token counts. |
-| C5 | Phase-2 gateway for the agent's own model calls | No | Yes | The caller is the project identity, not the user. |
+| C5 | AI gateway for the agent's own model calls (a later phase; compatible with Method 2) | No | Yes | The caller is the project identity, not the user. |
 | C6 | APIM in front of a tool (for example Snowflake MCP) | Only if the tool runs as the user | No | Stays in Method 2 because it's on the agent's outbound path. |
 
 **Three ways to get per-user token data:**
@@ -180,6 +180,41 @@ becomes the default. Use Method 6B for agents that need:
   confirmed; or
 - a user identity verified by a gateway rather than recorded by agent code.
 
+### Method 2 removes one gateway position, not the AI gateway
+
+It's easy to read "Method 2 has no place for APIM" as "Method 2 means no AI gateway". It doesn't.
+APIM can sit in three places, and Method 2 gives up only the first:
+
+| Position | What it governs | Sees the user? | With Method 2? |
+|---|---|---|---|
+| **In front of the agent** (front door) | Calls from users or channels to the agent: per-user quotas and throttling, a gateway-verified identity, one policy point and edge logging for every agent invocation | Yes, from the signed token | **No.** Channel traffic arrives on a Foundry-managed route. Methods 4 and 6B keep this position. |
+| **Behind the agent, on its model calls** (AI gateway, C5) | Every model call the agent makes: token metrics, per-project or per-agent token limits, load balancing and failover across deployments, PTU spillover, semantic caching, content safety | No. "The user's OBO token goes to the approved tool destination, not to the connected model or model gateway." | **Yes** ("Bring your own model to Foundry Agent Service", or Azure AI Gateway configured on the Foundry resource) |
+| **Behind the agent, on its tool calls** (C6) | Calls from the agent to MCP servers and APIs | Only if the tool call carries the user (per-user auth, or headers a hosted agent sets) | **Yes**; it's on the agent's outbound path |
+
+**What a front door wouldn't give you anyway:**
+- Token counts inside a run. It sees one request per agent call, not the model and tool calls
+  the agent makes.
+- With Microsoft 365 traffic, the reply and its tokens. The reply goes back to Teams or Copilot
+  as a separate outbound call.
+
+In every method, per-call detail comes from Foundry's own tracing (C3).
+
+**Why the model-call gateway is usually a later phase:**
+- No user identity at that hop.
+- Some features "don't support connected models or BYOM", including Foundry IQ (Azure AI Search),
+  agent memory and guardrails.
+- Harder networking: "Connected-model inference originates from the managed Agent Service
+  inference plane, not the delegated agent subnet. The gateway must be reachable from that
+  managed inference plane."
+
+**For a large organization:** an AI gateway for central model governance is still recommended,
+and it combines with either method:
+- **Method 2 + AI gateway on model calls + APIM on tools:** central model and tool governance,
+  plus per-user *tracking* through Fix 2 or Fix 3, but no per-user *enforcement*.
+- **Method 6B (APIM front door), optionally plus the same AI gateway on model calls:** adds
+  per-user enforcement and a gateway-verified identity, at the cost of a Copilot Studio front
+  door, two orchestrators and Copilot Credits.
+
 ## 6. What this repo does about it
 
 This repo is that pilot, packaged so anyone can run it:
@@ -219,6 +254,10 @@ query output in the [telemetry walkthrough](telemetry-walkthrough.md).
   agent on Method 2 (Fix 2), or accept Fix 3's approximation for a prompt agent if the demo's
   accuracy test meets your threshold. If it has to stay a prompt agent and that isn't good
   enough (and Fix 1 isn't confirmed), **→ Method 6B** for that agent.
+- Do you need central governance of model calls (token limits per project or agent, routing,
+  failover, caching, content safety)? Add an **AI gateway on the agent's model calls** with any
+  method, Method 2 included. It sits behind the agent, so it doesn't conflict with the
+  Foundry-managed channel route.
 - If Method 2 is rejected, will they accept an ingress you own and inspect (firewall + APIM
   `validate-jwt`)? **Yes → Method 4.**
 - Is no public ingress at all mandatory? **→ Method 6**, and pilot Method 7.
@@ -298,6 +337,8 @@ query output in the [telemetry walkthrough](telemetry-walkthrough.md).
 - [AI gateway capabilities in Azure API Management](https://learn.microsoft.com/en-us/azure/api-management/genai-gateway-capabilities)
 - [Log token usage, prompts, and completions for language model APIs](https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-llm-logs)
 - [Bring your own model to Foundry Agent Service](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/ai-gateway)
+- [Configure Azure AI Gateway in your Foundry resources](https://learn.microsoft.com/en-us/azure/foundry/configuration/enable-ai-api-management-gateway-portal)
+- [Enforce token limits for models (Foundry)](https://learn.microsoft.com/en-us/azure/foundry/control-plane/how-to-enforce-limits-models)
 
 **Microsoft 365 extensibility and field guidance**
 - [Create and deploy a custom engine agent with the Microsoft 365 Agents SDK](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/create-deploy-agents-sdk)
