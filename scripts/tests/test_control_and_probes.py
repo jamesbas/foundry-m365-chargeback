@@ -353,12 +353,18 @@ def _findings(**results: str) -> dict:
         ({"T2": "PASS"}, "use Fix 1 for all agents"),
         ({"T2": "FAIL", "T4": "PASS", "T7": "PASS"}, "use it for chargeback"),
         ({"T2": "FAIL", "T5": "PASS", "T7": "FAIL"}, "showback only"),
-        ({"T2": "FAIL", "T4": "FAIL", "T5": "FAIL", "T7": "FAIL"}, "Method 6B"),
+        (
+            {"T2": "FAIL", "T4": "FAIL", "T5": "FAIL", "T7": "FAIL"},
+            "recommend Method 6B",
+        ),
         ({}, "Decision pending"),
     ],
 )
 def test_decision_rules(results: dict, expected: str) -> None:
-    assert expected in probe.decide(_findings(**results), 0.95)
+    decision = probe.decide(_findings(**results), 0.95)
+    assert expected in decision
+    # Per-user enforcement needs 6B regardless of which tracking fix passes.
+    assert decision.endswith(probe.ENFORCEMENT_NOTE)
 
 
 def test_template_has_a_placeholder_for_every_test() -> None:

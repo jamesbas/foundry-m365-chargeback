@@ -616,11 +616,17 @@ def evaluate_r2(
     )
 
 
+ENFORCEMENT_NOTE = (
+    "Whatever these results say, agents that need per-user token quotas or throttling need Method 6B: "
+    "these tests decide per-user tracking, and only a gateway in front of the agent can enforce limits."
+)
+
+
 def decide(findings: dict[str, Finding], threshold: float) -> str:
     """The BUILD-SPEC 12.4 decision rules."""
     t2, t4, t5, t7 = (findings[k].result for k in ("T2", "T4", "T5", "T7"))
     if t2 == PASS:
-        return "**T2 passes: use Fix 1 for all agents.**"
+        return f"**T2 passes: use Fix 1 for all agents.**\n\n{ENFORCEMENT_NOTE}"
     lines = []
     if t4 == PASS or t5 == PASS:
         lines.append("**Use Fix 2 for hosted agents** (T4 or T5 passes).")
@@ -639,8 +645,8 @@ def decide(findings: dict[str, Finding], threshold: float) -> str:
             )
     elif all(r == FAIL for r in (t2, t4, t5)) and t7 == FAIL:
         lines.append(
-            "**None of the fixes passes the threshold:** recommend Method 6B for the agents that need user-level "
-            "chargeback or quotas."
+            "**None of the fixes passes the threshold:** recommend Method 6B for the agents that need exact "
+            "per-user chargeback."
         )
     else:
         lines.append(
@@ -651,6 +657,7 @@ def decide(findings: dict[str, Finding], threshold: float) -> str:
         lines.append(
             "T2 fails: confirm with the Foundry product group (the pilot exit criterion)."
         )
+    lines.append(ENFORCEMENT_NOTE)
     return "\n\n".join(lines)
 
 

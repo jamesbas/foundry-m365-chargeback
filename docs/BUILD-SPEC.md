@@ -30,7 +30,7 @@
 
 ### Why this demo exists
 
-Microsoft 365 Copilot and Teams can only call agent endpoints that are routable over the public internet, so a Foundry project with public network access disabled can't publish from the portal. Of the roughly ten ways to connect them, REST API publishing with `enable_m365_public_endpoint` (Method 2) is Microsoft's documented, GA path for private projects, and the preferred native one. But it leaves no place for APIM in front of the agent, which is where many organizations capture user-level usage for chargeback. This demo proves Method 2 on a private project and measures how well user-level showback and chargeback can be rebuilt without APIM (Fix 1, 2 and 3). The comparison of all the methods and the decision guide are in [why-method-2.md](why-method-2.md).
+Microsoft 365 Copilot and Teams can only call agent endpoints that are routable over the public internet, so a Foundry project with public network access disabled can't publish from the portal. Of the roughly ten ways to connect them, REST API publishing with `enable_m365_public_endpoint` (Method 2) is Microsoft's documented, GA path for private projects, and the preferred native one. But it leaves no place for APIM in front of the agent, which is where many organizations capture user-level usage for chargeback. This demo proves Method 2 on a private project and measures how well user-level showback and chargeback can be rebuilt without APIM (Fix 1, 2 and 3). The distinction that matters: per-user *tracking* can work without APIM, but per-user *enforcement* (token quotas, throttling) needs a gateway in front of the agent, which means Method 6B. The comparison of all the methods and the decision guide are in [why-method-2.md](why-method-2.md).
 
 ### Goals
 
@@ -46,7 +46,7 @@ Microsoft 365 Copilot and Teams can only call agent endpoints that are routable 
 
 ### Non-goals (state these in the README)
 
-- **Per-user token quotas or throttling.** They aren't possible in Method 2. Use Method 6B for agents that need them.
+- **Per-user token quotas or throttling.** They aren't possible in Method 2, because enforcement needs a gateway in front of the agent. Use Method 6B for agents that need them. Per-user *tracking* (showback and chargeback) doesn't need APIM: hosted agents get it through Fix 2, and prompt agents approximately through Fix 3, or exactly if Fix 1 holds. Method 6B is also the choice when an agent has to stay a prompt agent but needs exact per-user chargeback, or when policy requires a gateway-verified user identity.
 - **Any gateway in front of the agent.** That would be Method 4.
 - **C5**, the phase-2 model gateway. The repo carries a disabled feature flag only (Section 6.8).
 - **A real Snowflake account or the customer's real Snowflake path** (Snowflake Cortex MCP over AWS PrivateLink). The demo stands in for it with a mock MCP server that returns synthetic data (M11, optional) and, optionally, a private APIM in front of it (M12).
@@ -1106,7 +1106,8 @@ The tokens a tool turn adds (tool definitions, calls and results in the model's 
 **Findings report** (`out/attribution-findings.md`). One section per test with the evidence query and result, then a decision:
 - **T2 passes:** use Fix 1 for all agents.
 - **T2 fails, T4 or T5 passes:** use Fix 2 for hosted agents. Choose per prompt agent between Fix 3 (if T7 meets the FinOps threshold, parameter `fix3AccuracyThreshold`, default 0.95) and wrapping it as a hosted agent.
-- **None pass the threshold:** recommend Method 6B for the agents that need user-level chargeback or quotas.
+- **None pass the threshold:** recommend Method 6B for the agents that need exact per-user chargeback.
+- **Always:** agents that need per-user token quotas or throttling need Method 6B whatever the results. The tests decide per-user tracking; only a gateway in front of the agent can enforce limits.
 - **Tool path (M11/M12):** record T8 reliability and the T9 `UserSource` mix. If the customer needs per-user chargeback of Snowflake tool calls, the real path needs per-user auth to Snowflake (OAuth identity passthrough) or a hosted agent that stamps the user.
 
 **How script 70 runs the tests** (M9):

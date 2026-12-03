@@ -50,7 +50,7 @@ charged for agent and model usage**.
 | 4 | Customer-managed ingress: Azure Bot + firewall + APIM `validate-jwt` → Private Link | Yes | Your own firewall and APIM | Yes | No | Field pattern; validate | Medium–High | Security won't accept a Foundry-managed public route |
 | 5 | Copilot Studio → HTTP or connector → public APIM → private Foundry | Yes | Public APIM gateway | Usually no (service credential) | Yes | Common today | Built | A bridge to harden, not a target |
 | 6 | Copilot Studio over Power Platform VNet support → private APIM / Foundry | Yes | None | Option A: a shared connection. Option B: per-user OAuth (validate) | Yes | GA building blocks | Medium | No public ingress allowed at all |
-| 6B | Method 6 with a private APIM kept in the path for observability and chargeback | Yes | None | Yes, from the signed token at APIM | Yes | GA building blocks | Medium | Agents that need per-user chargeback or per-user token quotas |
+| 6B | Method 6 with a private APIM kept in the path for observability and chargeback | Yes | None | Yes, from the signed token at APIM | Yes | GA building blocks | Medium | Agents that need per-user token quotas or throttling, exact per-user chargeback for prompt agents, or a gateway-verified user identity |
 | 7 | Copilot Studio connected agent → Foundry agent over A2A | Promising; validate | None, if the VNet path is confirmed | Yes (OAuth 2.0 / on-behalf-of) | Yes (Copilot harness) | New | Medium | Pilot as a standard Copilot Studio ↔ Foundry contract |
 | 8 | Custom engine agent (Microsoft 365 Agents SDK) in front of Foundry | Yes | The app's messaging endpoint | Yes (SSO + on-behalf-of) | No | GA SDK, pro-code | High | You need streaming, citations, Adaptive Cards or file handling |
 | 9 | Declarative agent in Microsoft 365 Copilot + MCP or API plugin → APIM → Foundry | Yes | Public APIM gateway (MCP or REST) | Yes (Entra SSO → on-behalf-of) | No | GA building blocks | Medium | The Foundry agent should be a skill Copilot calls |
@@ -155,18 +155,30 @@ limits belong on Method 6B.
 
 ### Method 2 vs Method 6B for observability and chargeback
 
+The key distinction: per-user **enforcement** (quotas, throttling) needs a gateway in front of the
+agent, so it needs Method 6B. Per-user **tracking** (showback and chargeback) doesn't. Method 2
+can track per user with a hosted agent (Fix 2), and approximately for prompt agents (Fix 3).
+
 | Requirement | Method 2 (no APIM) | Method 6B (private APIM) |
 |---|---|---|
 | Who used which agent | Yes (C1, C2) | Yes |
 | Tokens and cost per agent and model | Yes (C3) | Yes |
-| Tokens per user | Only with Fix 1 or Fix 2; Fix 3 is approximate | Yes, built in (the user from the signed token joined to the token log) |
-| Per-user token quotas | No | Yes (`llm-token-limit` keyed on the user ID) |
+| Tokens and cost per project | Yes (C3 is per project); a gateway on the agent's model calls (C5) adds per-project limits | Yes |
+| Tokens per user, hosted agents | Yes, with Fix 2 (the agent's code stamps the user's ID) | Yes, built in (the user from the signed token joined to the token log) |
+| Tokens per user, prompt agents | Approximate (Fix 3), or exact if the platform records the user (Fix 1, undocumented) | Yes, built in |
+| Per-user token quotas or throttling | No | Yes (`llm-token-limit` keyed on the user ID) |
+| User identity verified by a gateway against a signed token | No (with Fix 2, the agent's code records it) | Yes |
 | Prompt and response audit | Foundry traces and Purview | APIM language-model log, Foundry traces and Purview |
-| Effort | Low, plus a platform answer or hosted-agent code | Low if APIM already exists |
+| Effort | Low, plus a platform answer or hosted-agent code | Low if APIM already exists, plus a Copilot Studio front door (two orchestrators, Copilot Credits) and a per-user OAuth connector to pilot |
 
 **The resulting guidance:** Method 2 gives the best native experience, and showback works today.
-Make per-user chargeback a **pilot exit criterion**: prove Fix 1 or Fix 2 before Method 2 becomes
-the default. Until then, run agents that need per-user chargeback or quotas on Method 6B.
+Make per-user chargeback a **pilot exit criterion**: prove Fix 2 for hosted agents (or Fix 1 for
+all agents), or confirm that Fix 3's accuracy is good enough for prompt agents, before Method 2
+becomes the default. Use Method 6B for agents that need:
+- per-user quotas or throttling;
+- exact per-user chargeback, where the agent has to stay a prompt agent and Fix 1 isn't
+  confirmed; or
+- a user identity verified by a gateway rather than recorded by agent code.
 
 ## 6. What this repo does about it
 
@@ -189,7 +201,9 @@ This repo is that pilot, packaged so anyone can run it:
   - T2 passes: use Fix 1 for all agents.
   - T2 fails but T4 or T5 passes: use Fix 2 for hosted agents, and Fix 3 for prompt agents if
     its measured accuracy is good enough.
-  - Nothing passes: use Method 6B for the agents that need user-level chargeback or quotas.
+  - Nothing passes: use Method 6B for the agents that need exact per-user chargeback.
+  - Whatever the result, agents that need per-user quotas or throttling need Method 6B: the tests
+    decide per-user tracking, not enforcement.
 
 Start with the [README](../README.md), deploy with the [runbook](demo-runbook.md), and see real
 query output in the [telemetry walkthrough](telemetry-walkthrough.md).
@@ -199,8 +213,12 @@ query output in the [telemetry walkthrough](telemetry-walkthrough.md).
 - Can your security team accept a Foundry-managed, IP-filtered, token-authorized public route
   for the Activity Protocol only? **Yes → Method 2** (with Method 3 for branding and a governed
   rollout).
-- Does the agent need per-user chargeback or per-user token quotas? If yes, and Fix 1 or Fix 2
-  isn't proven (run this demo to find out), **→ Method 6B** for that agent.
+- Does the agent need per-user token quotas or throttling? **Yes → Method 6B** for that agent.
+  Only a gateway in front of the agent can enforce them.
+- Does the agent need exact per-user chargeback (tracking, not enforcement)? Run it as a hosted
+  agent on Method 2 (Fix 2), or accept Fix 3's approximation for a prompt agent if the demo's
+  accuracy test meets your threshold. If it has to stay a prompt agent and that isn't good
+  enough (and Fix 1 isn't confirmed), **→ Method 6B** for that agent.
 - If Method 2 is rejected, will they accept an ingress you own and inspect (firewall + APIM
   `validate-jwt`)? **Yes → Method 4.**
 - Is no public ingress at all mandatory? **→ Method 6**, and pilot Method 7.
@@ -237,7 +255,8 @@ query output in the [telemetry walkthrough](telemetry-walkthrough.md).
   OAuth.
 - **Method 6B, private APIM for chargeback.** Method 6 with APIM kept in the path: APIM validates
   the user's token, logs it with a `trace` policy, logs token usage with language-model logging,
-  and enforces per-user limits with `llm-token-limit`. Don't put user IDs in metric dimensions:
+  and enforces per-user limits with `llm-token-limit`. It's the choice when you need per-user
+  enforcement, or gateway-verified per-user attribution, rather than per-user tracking alone. Don't put user IDs in metric dimensions:
   APIM limits each dimension to 100 unique values and silently discards the rest.
 - **Method 7, A2A connected agent.** Enable incoming A2A on the Foundry agent and add it to a
   Copilot Studio agent with OAuth 2.0. It may give a private, per-user path over a standard

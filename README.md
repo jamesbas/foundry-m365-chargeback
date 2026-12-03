@@ -54,7 +54,28 @@ identity through the Bot Service authorization scheme.
 gateway there wouldn't see token counts (the reply goes back to Teams as a separate call). The
 user's identity reaches Foundry, but Microsoft doesn't document saving it with traces. Without
 proof of per-user attribution, organizations that charge back AI usage tend to keep APIM-based
-patterns (Method 6B) instead.
+patterns (Method 6B) instead. That's only strictly necessary for some requirements, though.
+
+### Tracking usage per user vs enforcing limits per user: when you need APIM (Method 6B)
+
+Per-user **enforcement** needs a gateway in front of the agent. Per-user **tracking** doesn't.
+
+| What you need | Method 2 (no APIM) | Method 6B (private APIM) |
+|---|---|---|
+| Usage and cost by agent and model (showback) | Yes, from Foundry traces (C3) | Yes |
+| Usage and cost by project | Yes: traces are per project, and an AI gateway on the agent's model calls (C5, a later phase) can add per-project limits | Yes |
+| Per-user tracking, **hosted agents** | Yes (Fix 2): the agent's code stamps the user's ID next to the token counts. Proven in this demo with direct calls; confirm on Teams and Copilot traffic with tests T4 and T5 | Yes |
+| Per-user tracking, **prompt agents** (no code) | Approximate only (Fix 3, a time-window join scored by test T7), unless the platform records the user with traces (Fix 1, test T2) | Yes, built in |
+| Per-user token **quotas or throttling** | **No.** There's nowhere to put a gateway in front of the agent | **Yes**, `llm-token-limit` keyed on the user's ID |
+| User identity checked by a gateway against a signed token | No; with Fix 2, the agent's own code records it | Yes |
+
+**Choose Method 6B** when an agent needs per-user quotas or throttling (a hard requirement only a
+gateway can meet). Also choose it when an agent needs exact per-user chargeback but has to stay a
+prompt agent and Fix 1 isn't confirmed, or when policy requires a gateway to verify the user's
+identity. **Stay on Method 2** when showback is enough, or when the agents that need exact
+attribution can run as hosted agents (Fix 2), or when approximate attribution for prompt agents
+(Fix 3) is acceptable. Method 6B has its own costs: a Copilot Studio front door, two orchestrators,
+Copilot Credits, and a per-user OAuth connector that needs a pilot.
 
 **What this repo answers.** Can Method 2 still deliver showback and per-user chargeback? The demo
 captures every available signal (Purview audit, Foundry traces, hosted-agent spans with the
@@ -77,7 +98,9 @@ guide are in [docs/why-method-2.md](docs/why-method-2.md).
 | Showback and chargeback | A workbook and a monthly CSV export, reconciled against each other (check R2) |
 | An answer to the pilot exit criterion | Scripted tests decide whether Fix 1, Fix 2 or Fix 3 gives per-user attribution, and write a findings report |
 
-It doesn't do: per-user token quotas or throttling (use Method 6B), any gateway in front of the
+It doesn't do: per-user token quotas or throttling (they need a gateway in front of the agent, so
+use Method 6B; per-user *tracking* doesn't, see
+[Tracking vs enforcing](#tracking-usage-per-user-vs-enforcing-limits-per-user-when-you-need-apim-method-6b)), any gateway in front of the
 agent (Method 4), the phase-2 model gateway (C5, a disabled flag only), a real Snowflake account
 (M11/M12 use a mock), or production hardening (multi-region, customer-managed keys, private
 Log Analytics query access).
@@ -214,7 +237,10 @@ decision from BUILD-SPEC 12.4:
 - T2 passes: use Fix 1 for all agents.
 - T2 fails, T4 or T5 passes: Fix 2 for hosted agents; for prompt agents, Fix 3 if T7 meets the
   FinOps accuracy threshold (default 95%), otherwise wrap them as hosted agents.
-- Nothing passes: Method 6B for the agents that need user-level chargeback or quotas.
+- Nothing passes: Method 6B for the agents that need exact per-user chargeback.
+
+Whatever the result, agents that need per-user token quotas or throttling need Method 6B: the
+tests decide per-user tracking, and only a gateway in front of the agent can enforce limits.
 
 ## Workbook tour
 
@@ -287,7 +313,9 @@ unpublish API.
 - [jamesbas/convbipoc](https://github.com/jamesbas/convbipoc): Python scripts for Foundry
   data-plane steps and the automated-vs-manual table pattern.
 - Choose **Method 6B** (private APIM in front of the agents) instead when you need per-user
-  quotas, throttling or exact per-user chargeback for every agent type.
+  quotas or throttling, exact per-user chargeback for prompt agents without Fix 1, or a
+  gateway-verified user identity. Per-user tracking alone works on Method 2 with a hosted agent
+  (see [Tracking vs enforcing](#tracking-usage-per-user-vs-enforcing-limits-per-user-when-you-need-apim-method-6b)).
 
 ## License
 
