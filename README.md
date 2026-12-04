@@ -375,6 +375,8 @@ unpublish API.
   quotas or throttling, exact per-user chargeback for prompt agents without Fix 1, or a
   gateway-verified user identity. Per-user tracking alone works on Method 2 with a hosted agent
   (see [Tracking vs enforcing](#tracking-usage-per-user-vs-enforcing-limits-per-user-when-you-need-apim-method-6b)).
+  [docs/Method6b-Build-Spec.md](docs/Method6b-Build-Spec.md) is the build spec for a companion
+  Method 6B repo that discovers and reuses this repo's Azure resources.
 
 ## License
 
