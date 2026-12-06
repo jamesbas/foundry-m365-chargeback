@@ -1,3 +1,5 @@
+![Method 2: publish privately, see every token, charge back per user](docs/images/banner.jpg)
+
 # Foundry agents published to Microsoft 365 Copilot and Teams (Method 2): observability and chargeback without APIM
 
 **The short version:** if your Microsoft Foundry project sits behind a private network, you
