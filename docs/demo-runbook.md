@@ -4,7 +4,8 @@ Step-by-step version of [BUILD-SPEC section 12](BUILD-SPEC.md#12-demo-runbook-an
 Commands are PowerShell 7 unless marked bash. "Laptop" means any machine with the tools; "jump
 box" means inside the VNet (jump box, VPN or ExpressRoute), because the Foundry project endpoint
 is private. Every script reads its settings from `azd env get-values` and prints what it changed;
-rerunning a script is safe.
+rerunning a script is safe. To have GitHub Copilot run these steps with you, type `/build-demo`
+in chat (README, "Build it with GitHub Copilot").
 
 ## 1. Before you start
 

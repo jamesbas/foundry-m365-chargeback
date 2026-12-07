@@ -187,6 +187,7 @@ foundry-m365-publish-chargeback-demo/
 ├── azure.yaml                         # azd project: infra + hosted-agent service
 ├── .github/
 │   ├── copilot-instructions.md        # Appendix A
+│   ├── skills/build-demo/SKILL.md     # /build-demo: runs the demo runbook with GitHub Copilot
 │   └── workflows/validate.yml         # Bicep build/lint, ruff, pytest (Section 15)
 ├── docs/
 │   ├── BUILD-SPEC.md                  # this file

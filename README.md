@@ -217,6 +217,35 @@ Where commands run: **anywhere** for `azd provision`, Bicep, Log Analytics queri
 00, 05, 07, 50, 51, 70, 80 and 99. **Inside the network** (jump box, VPN or ExpressRoute) for
 everything that calls the Foundry project endpoint: scripts 10, 15, 20, 25, 30, 40 and 60.
 
+## Build it with GitHub Copilot
+
+Instead of running the quick start by hand, you can let GitHub Copilot run it for you. The repo
+includes an agent skill, [.github/skills/build-demo](.github/skills/build-demo/SKILL.md). It
+runs the existing scripts and Bicep in the runbook's order, one step at a time; it doesn't write
+new infrastructure. It works in VS Code chat (agent mode) and in GitHub Copilot CLI.
+
+1. Meet the [prerequisites](#prerequisites): the roles, licenses, quota and tools are the same
+   either way.
+2. Open the cloned repo in VS Code or start `copilot` in its folder, and sign in with `az login`
+   and `azd auth login`.
+3. In chat, type `/build-demo`. Add `status` to see where you are, or a runbook step number to
+   run one step.
+
+What Copilot does and doesn't do:
+
+- It confirms the target with you, posts a plan, and stops after each step to show what changed.
+- It runs read-only checks (prerequisites, KQL smoke tests, attribution probes, the export) on its
+  own, but **asks for your go-ahead before every change** to Azure, Entra, Foundry or Microsoft
+  365: `azd provision`, the collector, creating and publishing the agents, granting access,
+  loading reference data, control calls and teardown.
+- It hands back to you for what only a person can do: sign-ins, the Entra admin's Graph
+  permission grant, connecting to the jump box, publisher details, the test conversations, model
+  prices and cost centers, and any Microsoft 365 admin approval. It never asks for secrets,
+  tokens or your SSH private key in chat.
+- **Steps inside the VNet:** Copilot on your laptop can't reach the private Foundry endpoint.
+  When a script says "Run this from inside the VNet", Copilot gives you the commands to run on
+  the jump box, or you can install Copilot CLI on the jump box and run `/build-demo` there.
+
 ## What's automated vs manual
 
 | Step | Automated | Manual | Notes |
