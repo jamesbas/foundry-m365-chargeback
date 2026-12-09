@@ -5,7 +5,8 @@ Commands are PowerShell 7 unless marked bash. "Laptop" means any machine with th
 box" means inside the VNet (jump box, VPN or ExpressRoute), because the Foundry project endpoint
 is private. Every script reads its settings from `azd env get-values` and prints what it changed;
 rerunning a script is safe. To have GitHub Copilot run these steps with you, type `/build-demo`
-in chat (README, "Build it with GitHub Copilot").
+in chat (README, "Build it with GitHub Copilot"). To present the finished demo, see
+[how-to-demo.md](how-to-demo.md).
 
 ## 1. Before you start
 

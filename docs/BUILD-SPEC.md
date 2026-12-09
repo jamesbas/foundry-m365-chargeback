@@ -194,6 +194,7 @@ foundry-m365-publish-chargeback-demo/
 │   ├── why-method-2.md                # the connectivity options for private Foundry and why Method 2
 │   ├── architecture.md                # diagrams, capture points, trust boundaries
 │   ├── demo-runbook.md                # Section 12, step by step with screenshots
+│   ├── how-to-demo.md                 # presenter's talk track: 5-minute, main track, deep dives
 │   ├── telemetry-walkthrough.md       # KQL walkthrough (like APIM-Demo)
 │   ├── attribution-findings-template.md
 │   └── images/method-02b-observability-chargeback.png

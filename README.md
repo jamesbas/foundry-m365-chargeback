@@ -181,6 +181,8 @@ Log Analytics query access).
 ## Quick start
 
 Full steps, checks and troubleshooting: [docs/demo-runbook.md](docs/demo-runbook.md).
+Presenting it? [docs/how-to-demo.md](docs/how-to-demo.md) has the talk track: a 5-minute
+version, a 20–30 minute main track and optional deep dives.
 
 ```powershell
 # Laptop: target an existing resource group and provision
